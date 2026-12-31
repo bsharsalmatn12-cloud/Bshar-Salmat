@@ -36,11 +36,25 @@ class HealthContract(unittest.TestCase):
             dict(valid, amount="nan"),
             dict(valid, amount="inf"),
             dict(valid, amount=True),
+            dict(valid, amount=10**400),
             dict(valid, amount=-1),
             {"accountType": "demo", "scope": "preferences-only"},
         ):
             with self.subTest(body=body):
                 self.assertEqual(self.client.post("/sync-session", json=body).status_code, 400)
+
+    def test_health_is_fresh_and_separate_from_prices(self):
+        response = self.client.get("/health")
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertTrue(response.json["ok"])
+        self.assertEqual(response.json["priceFeed"], "none")
+        self.assertFalse(response.json["sessionConnected"])
+        self.assertTrue(response.json["serverTime"].endswith("Z"))
+
+    def test_request_limits_and_legacy_preflight(self):
+        self.assertEqual(self.client.options("/sync-session").status_code, 204)
+        self.assertEqual(self.client.post("/sync-session", json={"body":"x" * 9000}).status_code, 413)
+        self.assertEqual(self.client.post("/sync-session", data="[" * 1600, content_type="application/json").status_code, 400)
 
     def test_no_signal_or_state_change_endpoints(self):
         self.assertEqual(self.client.get("/api/signal").json["decision"], "WAIT")

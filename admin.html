@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ASTRA MX 16 · إدارة الاستراتيجيات</title>
+<link rel="stylesheet" href="/panel.css">
+<script defer src="/panel.js"></script>
+</head>
+<body>
+<main>
+<header>
+<div dir="ltr" class="brand"><svg aria-hidden="true" width="31" height="26" viewBox="0 0 36 30"><path d="M0 30L16 1h4l16 29h-7L18 10 7 30Z" fill="#f3cc89"/><path d="m11 30 7-13 7 13-7-4Z" fill="#fff"/></svg>ASTRA <small>MX 16</small></div>
+<button id="sync">تحديث الحالة</button>
+</header>
+<section id="state" aria-live="polite">
+<div class="top"><span id="status">جارٍ الاتصال</span><bdi id="rev">—</bdi></div>
+<p>الاستراتيجية على الخادم</p>
+<h1 id="current">بانتظار القراءة</h1>
+<div id="clock">ستظهر هنا مدة التفعيل المتبقية</div>
+</section>
+<form id="control" autocomplete="off">
+<fieldset disabled id="fields">
+<legend>اختر استراتيجية التحليل</legend>
+<div class="grid">
+<label><input type="radio" name="plan" value="trend_break_psar" required><span>كسر خط الاتجاه <bdi>+ SAR</bdi><small>دقيقة أو دقيقتان</small></span></label>
+<label><input type="radio" name="plan" value="qmoving"><span><bdi>Qmax</bdi> متحرك<small>إلى نهاية فترة الخمس دقائق</small></span></label>
+<label><input type="radio" name="plan" value="real_breakout"><span>الكسر الحقيقي<small>خمس دقائق</small></span></label>
+<label><input type="radio" name="plan" value="sum_reasons"><span>جمع الأسباب<small>دقيقتان</small></span></label>
+</div>
+<label for="hours">مدة إتاحة الاستراتيجية للأجهزة</label>
+<select id="hours"><option value="1">ساعة واحدة</option><option value="4">٤ ساعات</option><option value="12">١٢ ساعة</option><option value="24" selected>٢٤ ساعة</option><option value="0">مستمر حتى الإيقاف</option></select>
+<label for="key">مفتاح الإدارة <bdi>MX16_ADMIN_KEY</bdi></label>
+<input dir="ltr" autocomplete="off" type="password" id="key" required maxlength="512" placeholder="••••••••••••••••">
+<div class="actions"><button type="submit" id="start">تفعيل الاختيار</button><button type="submit" id="stop">إيقاف الإشارات</button></div>
+</fieldset>
+<div id="message" role="status"></div>
+</form>
+<footer>يسري التغيير على الأجهزة التي فعّلت المتابعة. يظهر الاختيار للعامة. عند تغيير الإعداد يتوقف الآلي إلى أن تشغّله بنفسك من الهاتف. لا ينفّذ الخادم صفقات، ولا تعني مدة التفعيل أن الاستضافة تضمن اتصالًا متواصلًا.</footer>
+</main>
+</body>
+</html>

@@ -1,22 +1,34 @@
-# ASTRA MX cloud health service
+# ASTRA MX 16 · إدارة الاستراتيجيات
 
-خدمة مستقلة لمراقبة استجابة الخادم. لا تتصل بكويتكس ولا تنفذ صفقات ولا تحفظ بيانات الحساب.
+يدير الخادم اختيار استراتيجية التحليل وإيقاف الإشارات للأجهزة التجريبية التي فعّلت المتابعة. حالة الخادم لا تؤكد اتصال الهاتف بالمنصة. تبقى الأسعار والحساب والتنفيذ على الهاتف.
 
-## Render
+## الاستخدام
 
-- Runtime: Python
-- Build command: `pip install -r requirements.txt`
-- Start command: `gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 30 app:app`
-- Health check: `/health`
-- Plan: Free for testing. Free instances can sleep during inactivity. Continuous uptime requires an appropriate hosting plan.
+1. اضبط متغير البيئة `MX16_ADMIN_KEY` في Render بقيمة عشوائية خاصة لا تقل عن ٣٢ محرفًا. احفظ المفتاح في مدير أسرار. لا تضعه في Git أو التطبيق أو رابط الصفحة.
+2. افتح `/admin` عبر HTTPS. اختر إحدى الاستراتيجيات الأربع والمدة من ساعة حتى ٢٤ ساعة أو اختر «مستمر حتى الإيقاف». أدخل مفتاح الإدارة ثم اضغط «تفعيل الاختيار». لإيقاف الإشارات أدخل المفتاح واضغط «إيقاف الإشارات». استخدم «تحديث الحالة» عند وجود تعديل من جهاز آخر.
+3. من تطبيق MX16 افتح «الرئيسية» ثم «مراقبة الخادم السحابي» واضغط «اتباع استراتيجية الخادم». المطابقة متاحة للخادم المحدد في النسخة. تحقّق من تطابق رمز المراجعة على الشاشتين. لا ترسل مفتاح الإدارة للهاتف.
+4. اختيار الخادم ومدة صلاحيته عامّان. يمنع تغييرهما دون مفتاح. يسري الإيقاف بعد المزامنة التالية ولا يغلق صفقة مفتوحة. لتوقف محلي فوري أوقف الآلي من الهاتف. التطبيق لا يعيد تشغيل الآلي بعد تغيير الإعداد أو انقطاع المتابعة.
 
-## Local verification
+## التشغيل
+
+تثبيت الحزم عبر `pip install -r requirements.txt`. يشغّل `python app.py` خادم Gunicorn على المنفذ المحدد في `PORT` مع عامل واحد وأربعة خيوط. مسار الصحة `/health`. حلّ النطاق يتم عبر Render. ملف `render.yaml` اختياري لنشر مستقل جديد، ولا يلزم تشغيله للخدمة القائمة.
+
+تبدأ الخدمة متوقفة عن بث الاختيارات النشطة. عند فقدان قاعدة البيانات ترجع للإيقاف. يحفظ SQLite آخر إعداد دون بيانات حساب. المسار الافتراضي `/tmp/astra-mx16` مؤقت. يمكن ضبط `MX16_STATE_DIR` لمجلد على قرص دائم لخادم واحد. لا تشغّل عدة نسخ بملفات معزولة. قد تنام الخطة المجانية وقد تضيع الحالة عند إعادة التشغيل أو النشر. خيار الاستمرار يلغي مهلة الاختيار ولا يغيّر خصائص الاستضافة أو أندرويد.
+
+| المسار | الوظيفة |
+|---|---|
+| `GET /api/v1/strategy` | حالة عامة ورقم مراجعة وتوقيت الخادم بالمللي ثانية. تعني قيمة `expiresAt=-1` الاستمرار، وتبقى `paused` حاسمة. |
+| `POST /api/v1/strategy` | يتطلب Bearer ومطابقة المراجعة. الحقول المقبولة فقط `revision, plan, paused, hours`. يدعم 0 للاستمرار و1 و4 و12 و24. |
+| `GET /health` و`GET /status` | صحة الخدمة فقط |
+| `POST /sync-session` | توافق مع إصدارات قديمة. يرفض بيانات الجلسة ويتجاهل التفضيلات بعد التحقق. |
+| `GET /api/signal` | يعيد WAIT لعدم وجود مزوّد أسعار مستقل على الخادم |
+
+## فحص محلي
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-pip install -r requirements.txt
-python -m unittest test_app.py
+python -m pip install -r requirements.txt
+python -m unittest -v
+python check_server.py
 ```
-
-`/status` reports HTTP service availability. It does not establish a broker session. `/api/signal` returns WAIT because there is no market feed. The compatibility endpoint `/sync-session` discards its validated input.

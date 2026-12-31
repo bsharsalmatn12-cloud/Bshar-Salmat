@@ -1,0 +1,20 @@
+:root{color-scheme:dark;--gold:#f3cc89;--quiet:#afb8c4;--edge:#353942;--metal:#1b1f26}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 60% 0,#292823 0,transparent 32rem),#101216;color:#f5f5f4;font:15px/1.6 system-ui,sans-serif}
+main{max-width:590px;padding:24px 18px 42px;margin:auto}
+header,.brand,.top,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{direction:ltr;margin-bottom:22px}.brand{font:bold 18px system-ui;letter-spacing:3px}.brand small{letter-spacing:.5px;font:600 11px system-ui;color:var(--gold);border:1px solid #f3cc8940;padding:4px 6px;border-radius:7px;background:#dca65511}
+button,input,select{font:inherit;color:inherit}button,select,.grid label{cursor:pointer;transition:background .16s,border-color .16s,transform .16s}
+button,select,input[type=password],.grid label{border:1px solid var(--edge);background:var(--metal);border-radius:14px;padding:11px 13px}
+button{font-weight:700}button:active{transform:scale(.98)}button:disabled,fieldset[disabled]{opacity:.6;cursor:wait}header button{font-size:12px;background:transparent;border-radius:24px;padding:7px 14px}
+section{border-radius:23px;background:linear-gradient(120deg,#35322b,#24262b 72%);border:1px solid #514b40;padding:18px 20px 21px;box-shadow:0 12px 25px #0002}
+#status{display:flex;align-items:center;gap:8px;color:var(--gold);font-size:13px;font-weight:bold}#status:before{content:"";background:currentColor;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 5px #ffffff0c}
+#state.live #status{color:#72e6bf}#rev{color:#bdc2c9;font:12px monospace;letter-spacing:1px}
+p,footer,#clock,.grid small{color:var(--quiet);font-size:13px}p{margin:20px 0 1px}h1{font-size:clamp(18px,5.2vw,25px);margin:1px 0 5px}#clock{font-variant-numeric:tabular-nums;color:#e6d5bb}
+fieldset{margin:22px 0 0;min-width:0;padding:0;border:0}legend{font-weight:750;font-size:17px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0 18px}
+.grid label{display:flex;align-items:flex-start;gap:8px;padding:13px 10px;line-height:1.55;font-weight:650;font-size:14px}
+.grid input{flex:none;accent-color:var(--gold);margin:5px 0 0}.grid label:has(:checked){background:#342e24;color:var(--gold);border-color:#d2ad6e}.grid small{display:block;margin-top:5px;font-size:11px;font-weight:400}
+label[for]{display:block;font-size:13px;font-weight:650;margin-bottom:6px}label bdi{font-size:.91em}label[for=key] bdi{color:var(--quiet);font:11px monospace;margin-inline:7px}
+select,input[type=password]{width:100%;font-size:16px;min-height:49px;margin-bottom:16px}input[type=password]{letter-spacing:2px;background:#111418}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}.actions button{flex:1;padding:12px 5px}#start{background:var(--gold);color:#2d2110;border-color:transparent}#stop{color:#ffb7c0;background:#39252e;border-color:#653741}
+#message{color:#8de1c1;margin:10px 0 0;font-size:14px}#message.error{color:#ffb2b9}footer{margin-top:15px;border-top:1px solid var(--edge);padding-top:12px;line-height:1.9;font-size:12px}
+@media(max-width:350px){main{padding-inline:12px}.grid{grid-template-columns:1fr}.brand{letter-spacing:1px;gap:6px}.actions{font-size:13px}}
