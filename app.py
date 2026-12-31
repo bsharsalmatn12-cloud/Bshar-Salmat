@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import time
@@ -35,12 +36,15 @@ def failure(message: str, code: int):
 @app.after_request
 def public_headers(response):
     if request.path in ("/", "/health", "/status", "/api/symbols",
-                        "/api/session", "/api/signal") or (
+                        "/api/session", "/api/signal", "/sync-session") or (
             request.path == ROUTE and request.method in ("GET", "HEAD")):
         response.headers["Access-Control-Allow-Origin"] = "*"
-        response.headers["Access-Control-Allow-Methods"] = (
-            "POST, OPTIONS" if request.path == "/api/session" else "GET, HEAD"
-        )
+        if request.path == "/api/session":
+            response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
+        elif request.path == "/sync-session":
+            response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
+        else:
+            response.headers["Access-Control-Allow-Methods"] = "GET, HEAD"
         response.headers["Access-Control-Allow-Headers"] = "Content-Type"
     if request.is_secure:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -173,9 +177,25 @@ def ws_prices(ws):
 
 @app.route("/sync-session", methods=["POST", "OPTIONS"])
 def legacy_sync_session():
-    """Compatibility ACK. No broker session is transferred or stored."""
+    """Compatibility ACK for older clients; no session is transferred or stored."""
     if request.method == "OPTIONS":
         return "", 204
+    try:
+        data = request.get_json(silent=True)
+    except RecursionError:
+        return failure("Invalid JSON", 400)
+    if not isinstance(data, dict) or set(data) != {"accountType", "amount", "scope"}:
+        return failure("Only accountType, amount and scope are accepted", 400)
+    if data["scope"] != "preferences-only" or data["accountType"] not in ("demo", "real"):
+        return failure("Invalid preferences", 400)
+    if isinstance(data["amount"], bool):
+        return failure("Invalid amount", 400)
+    try:
+        amount = float(data["amount"])
+    except (TypeError, ValueError, OverflowError):
+        return failure("Invalid amount", 400)
+    if not math.isfinite(amount) or not 0 < amount <= 1_000_000:
+        return failure("Invalid amount", 400)
     return jsonify({
         "ok": True,
         "status": "running",
