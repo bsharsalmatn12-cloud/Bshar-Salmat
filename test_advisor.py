@@ -168,3 +168,34 @@ class AdvisorTests(unittest.TestCase):
             with patch("app.os.getpid",return_value=497):
                 self.client.get("/status")
                 self.assertEqual(check.call_count,2)
+
+    def test_no_automatic_call_by_default_and_402_is_private(self):
+        os.environ.pop("DO701_AI_CHECK", None)
+        with patch("advisor.http.client.HTTPSConnection") as conn:
+            self.assertIsNone(advisor.check_on_boot())
+            self.client.get("/health")
+            conn.assert_not_called()
+            phone = self.pair()
+            reply = conn.return_value.getresponse.return_value
+            reply.status = 402
+            reply.read.return_value = json.dumps({"error":{"code":"card_required","message":self.provider}}).encode()
+            r = self.client.post(self.prefix+"/admin", headers=self.admin_header, json={"action":"test"})
+            self.assertEqual(r.status_code,402)
+            self.assertEqual(r.json["detail"],"card_required")
+            self.assertNotIn(self.provider.encode(),r.data)
+            self.assertNotIn("Access-Control-Allow-Origin",r.headers)
+            health = self.client.get("/health")
+            self.assertEqual(health.json["ai"]["status"], "plan_limit")
+            self.assertNotIn(b"card_required",health.data)
+            advisor.link.calls.clear()
+            self.assertEqual(self.review(phone).json["error"],"plan_limit")
+            conn.assert_called_once()
+
+    def test_no_unknown_provider_detail_is_exposed(self):
+        from unittest.mock import Mock
+        r = Mock()
+        for payload in [b"not-json",b"[]" ,b"{}"*4800, json.dumps({"error":{"code":self.provider}}).encode()]:
+            r.read.return_value = payload
+            self.assertIsNone(advisor.account_issue(r))
+        r.read.return_value=b'{"error":{"type":"email_unverified"}}'
+        self.assertEqual(advisor.account_issue(r),"email_unverified")

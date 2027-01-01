@@ -112,7 +112,7 @@ def main():
 
             # Detect version — works with either deployed app.py
             version = health["version"]
-            if version in ("MX16-price-hub-1.0", "DO701-hub-1.1", "DO701-hub-1.2", "DO701-hub-1.3", "DO701-hub-1.4"):
+            if version in ("MX16-price-hub-1.0", "DO701-hub-1.1", "DO701-hub-1.2", "DO701-hub-1.3", "DO701-hub-1.5"):
                 expected_feed = "yahoo"
                 has_price_hub = True
             elif version == "MX16-control-1.0":

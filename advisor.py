@@ -47,8 +47,33 @@ def body(*names):
     return raw if isinstance(raw, dict) and set(raw) == set(names) else None
 
 
+# Only codes documented by the provider, never a raw upstream message, link or body.
+ACCOUNT_CODES = frozenset({
+    "card_required", "email_unverified", "org_under_review", "insufficient_credits",
+    "model_requires_payment", "model_requires_purchase", "free_limit_reached",
+    "promo_credits_now", "free_tier_requires_payment", "promotion_ended",
+})
+
+
 class ProviderFailure(Exception):
-    pass
+    def __init__(self, category, detail=None):
+        super().__init__(category)
+        self.detail = detail if isinstance(detail, str) and detail in ACCOUNT_CODES else None
+
+
+def account_issue(response):
+    try:
+        raw = response.read(8193)
+        if len(raw) > 8192:
+            return None
+        obj = json.loads(raw)
+        error = obj.get("error", obj)
+        for code in (error.get("code"), error.get("type"), obj.get("code")):
+            if isinstance(code, str) and code in ACCOUNT_CODES:
+                return code
+    except (ValueError, TypeError, AttributeError, RecursionError, OSError, http.client.HTTPException):
+        pass
+    return None
 
 
 def request_model(bars):
@@ -69,12 +94,14 @@ def request_model(bars):
         res = conn.getresponse()
         if res.status != 200:
             print("DO701 AI upstream HTTP", int(res.status), flush=True)
+        if res.status == 402:
+            raise ProviderFailure("plan_limit", account_issue(res))
         if res.status in (401, 403):
             raise ProviderFailure("provider_denied")
         if res.status == 429:
             raise ProviderFailure("quota")
         if res.status != 200:
-            codes = {400:"request_rejected", 402:"plan_limit", 404:"model_unavailable",
+            codes = {400:"request_rejected", 404:"model_unavailable",
                      408:"timeout", 422:"request_rejected", 451:"provider_denied",
                      500:"provider_down", 502:"provider_down", 503:"provider_down", 504:"timeout"}
             raise ProviderFailure(codes.get(res.status, "provider_error"))
@@ -132,6 +159,8 @@ class Link:
             raise ProviderFailure("busy")
         try:
             with self.lock:
+                if bars is not None and self.status == "plan_limit":
+                    raise ProviderFailure("plan_limit")
                 now = time.monotonic()
                 while self.calls and now - self.calls[0] >= 60:
                     self.calls.popleft()
@@ -188,6 +217,8 @@ def administer():
         try:
             link.run()
         except ProviderFailure as exc:
+            if str(exc) == "plan_limit":
+                return jsonify(ok=False, error="plan_limit", detail=exc.detail, cloudExecution=False), 402
             return model_error(exc)
         return jsonify(ok=True, model=MODEL)
     with link.lock:
@@ -265,8 +296,8 @@ def review():
 
 
 def check_on_boot():
-    """One fixed, data-free prompt per configured worker, independent of hosting metadata."""
-    if not configured() or os.getenv("DO701_AI_CHECK") == "0":
+    """Hosting diagnostics are opt-in only. By default an admin explicitly tests the model."""
+    if not configured() or os.getenv("DO701_AI_CHECK") != "1":
         return None
     with link.lock:
         if link.booted:

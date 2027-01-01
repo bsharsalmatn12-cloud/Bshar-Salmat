@@ -83,12 +83,24 @@ document.addEventListener('visibilitychange',checkState);
 setInterval(()=>{clock();checkState()},1000);
 refresh();
 
+const accountActions=Object.freeze({
+  card_required:"يطلب المزوّد التحقق من البطاقة من صفحة Credits في حسابك.",
+  email_unverified:"أكّد بريدك الإلكتروني لدى المزوّد.",
+  org_under_review:"الحساب قيد المراجعة. راجع إشعار المزوّد، فالدفع لا يحل هذه الحالة.",
+  insufficient_credits:"الرصيد غير كافٍ. راجع صفحة Credits لدى المزوّد.",
+  model_requires_payment:"راجع إتاحة النموذج والتحقق والخطة لدى المزوّد.",
+  model_requires_purchase:"هذا النموذج يتطلب شراءً أو خطة مناسبة. لم تُنفّذ أي عملية شراء.",
+  free_limit_reached:"بلغت حد الاستخدام المجاني. راجع الحدود في حساب المزوّد.",
+  promo_credits_now:"انتهى الاستخدام الترويجي. قد يستهلك الطلب التالي رصيداً، راجع حسابك أولاً.",
+  free_tier_requires_payment:"تتطلب الفئة المجانية لدى المزوّد تحققاً من البطاقة.",
+  promotion_ended:"انتهى العرض. راجع تسعير النموذج قبل أي طلب آخر."
+});
 const modelMessages={
-  checking:"جارٍ اختبار النموذج",verified:"وصل رد صالح من النموذج",untested:"المفتاح مُعدّ ولم يُختبر بعد",disabled:"يلزم إعداد XPL_API_KEY على Render",
+  checking:"جارٍ اختبار النموذج",verified:"وصل رد صالح من النموذج",untested:"المفتاح مُعدّ · الاختبار يدوي",disabled:"يلزم إعداد XPL_API_KEY على Render",
   not_configured:"تحقّق من إعداد المفتاح في Render",unauthorized:"أدخل مفتاح الإدارة الصحيح في الحقل أعلاه",
   provider_denied:"رفض المزوّد المفتاح أو صلاحية النموذج",quota:"استُنفد حد المزوّد مؤقتاً",
   busy:"هناك طلب قيد المعالجة",slow_down:"انتظر قليلاً قبل إعادة المحاولة",timeout:"انتهت مهلة الرد",
-  request_rejected:"رفض المزوّد صيغة الطلب",plan_limit:"الحصة أو خطة المزوّد لا تتيح الطلب",
+  request_rejected:"رفض المزوّد صيغة الطلب",plan_limit:"رفض المزوّد الطلب (402). راجع حساب المزوّد قبل إعادة الاختبار.",
   model_unavailable:"تعذّر العثور على مسار النموذج",provider_down:"خدمة النموذج غير متاحة مؤقتاً",
   format:"وصل رد لا يطابق صيغة التحليل",network:"انقطع الاتصال بالمزوّد",provider_error:"تعذّرت استجابة المزوّد"
 };
@@ -120,7 +132,11 @@ async function manageAI(action){
      redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
      body:JSON.stringify({action})});
    const data=await response.json();
-   if(!response.ok||data.ok!==true){report(modelMessages[data.error]||'تعذّر إتمام العملية',true);return}
+   if(!response.ok||data.ok!==true){
+     const specific=data.error==="plan_limit"&&Object.hasOwn(accountActions,data.detail);
+     report(specific?"402 · "+accountActions[data.detail]:modelMessages[data.error]||'تعذّر إتمام العملية',true);
+     return
+   }
    if(action==='issue'){
      if(!/^[A-Z2-9]{12}$/.test(data.code))throw Error();
      el('pair-code').textContent=data.code.match(/.{4}/g).join(' ');
