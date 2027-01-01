@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 # Prevent the background price feed from starting during tests.
 # app.py calls startup() at import time which would otherwise spawn a
 # thread that downloads from Yahoo Finance on a schedule.
-with patch("price_feed.feed.start"):
+with patch("price_feed.feed.start"), patch.dict(os.environ, DO701_AI_CHECK="0"):
     from app import app
 
 from control import initialize, ROUTE, PLANS

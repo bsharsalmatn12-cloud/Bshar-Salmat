@@ -84,7 +84,7 @@ setInterval(()=>{clock();checkState()},1000);
 refresh();
 
 const modelMessages={
-  verified:"وصل رد صالح من النموذج",untested:"المفتاح مُعدّ ولم يُختبر بعد",disabled:"يلزم إعداد XPL_API_KEY على Render",
+  checking:"جارٍ اختبار النموذج",verified:"وصل رد صالح من النموذج",untested:"المفتاح مُعدّ ولم يُختبر بعد",disabled:"يلزم إعداد XPL_API_KEY على Render",
   not_configured:"تحقّق من إعداد المفتاح في Render",unauthorized:"أدخل مفتاح الإدارة الصحيح في الحقل أعلاه",
   provider_denied:"رفض المزوّد المفتاح أو صلاحية النموذج",quota:"استُنفد حد المزوّد مؤقتاً",
   busy:"هناك طلب قيد المعالجة",slow_down:"انتظر قليلاً قبل إعادة المحاولة",timeout:"انتهت مهلة الرد",

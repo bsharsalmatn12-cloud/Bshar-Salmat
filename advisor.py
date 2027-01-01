@@ -111,6 +111,7 @@ class Link:
         self.calls = deque()
         self.checked = 0
         self.status = "untested"
+        self.booted = False
 
     def revoke(self):
         self.client = self.code = ""
@@ -258,13 +259,28 @@ def review():
 
 
 def check_on_boot():
-    # A fixed, data-free check on Render. No retries, no payload or error details logged.
-    if not configured() or not os.environ.get("RENDER_SERVICE_ID") or os.getenv("DO701_AI_CHECK") == "0":
-        return
+    """One fixed, data-free prompt per configured worker, independent of hosting metadata."""
+    if not configured() or os.getenv("DO701_AI_CHECK") == "0":
+        return None
+    with link.lock:
+        if link.booted:
+            return None
+        link.booted = True
+        link.status = "checking"
 
     def check():
         try:
             link.run()
-        except ProviderFailure:
-            pass
-    threading.Thread(target=check, daemon=True, name="model-check").start()
+        except ProviderFailure as error:
+            with link.lock:
+                if link.status == "checking":
+                    link.status, link.checked = str(error), int(time.time())
+        except Exception:
+            with link.lock:
+                link.status, link.checked = "provider_error", int(time.time())
+        finally:
+            print("DO701 AI check:", info()["status"], flush=True)
+
+    worker = threading.Thread(target=check, daemon=True, name="model-check")
+    worker.start()
+    return worker

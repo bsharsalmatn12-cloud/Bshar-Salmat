@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 # Prevent price_feed from starting its background thread on import
 # (would otherwise hit Yahoo Finance during tests).
-with patch("price_feed.feed.start"):
+with patch("price_feed.feed.start"), patch.dict(os.environ, DO701_AI_CHECK="0"):
     from app import app
 
 

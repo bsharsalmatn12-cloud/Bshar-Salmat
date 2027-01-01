@@ -138,3 +138,23 @@ class AdvisorTests(unittest.TestCase):
         with patch("advisor.request_model") as upstream:
             self.assertEqual(self.client.post("/api/tunnel",json={"test":3}).json["echo"],{"test":3})
             upstream.assert_not_called()
+
+    def test_boot_without_host_metadata_is_once_and_can_be_disabled(self):
+        with patch.dict(os.environ, RENDER_SERVICE_ID="", DO701_AI_CHECK="0"), \
+             patch("advisor.request_model",return_value={"trend":"WAIT","reason":"mixed"}) as model:
+            self.assertIsNone(advisor.check_on_boot())
+            model.assert_not_called()
+            os.environ["DO701_AI_CHECK"] = "1"
+            worker = advisor.check_on_boot()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+            self.assertIsNone(advisor.check_on_boot())
+            model.assert_called_once_with(None)
+            self.assertEqual(advisor.info()["status"], "verified")
+
+    def test_boot_reports_denial_without_publishing_provider_text(self):
+        with patch.dict(os.environ, DO701_AI_CHECK="1"), \
+             patch("advisor.request_model",side_effect=advisor.ProviderFailure("provider_denied")):
+            advisor.check_on_boot().join(2)
+            self.assertEqual(advisor.info()["status"],"provider_denied")
+            self.assertNotIn(self.provider, str(advisor.info()))

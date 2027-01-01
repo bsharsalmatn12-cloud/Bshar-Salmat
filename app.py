@@ -18,7 +18,7 @@ import sessions
 import advisor
 from price_feed import feed
 
-VERSION = "DO701-hub-1.2"
+VERSION = "DO701-hub-1.3"
 STARTED = time.monotonic()
 
 app = Flask(__name__, static_folder=None)
@@ -101,7 +101,8 @@ def health():
                        sessionConnected=False, cloudExecution=False), 503
     extra = {"latestSymbols": sorted(feed.get_latest())} if request.path == "/status" else {}
     return jsonify(
-        ok=True, online=True, ai=advisor.info(), feedIntervalSec=300, otcFeed=False, **extra,
+        ok=True, online=True, ai=advisor.info(), feedIntervalSec=300, referenceEnabled=len(os.getenv("MX16_SESSION_SECRET", "")) >= 32
+        and os.getenv("DO701_FEED_DISABLED") != "1", otcFeed=False, **extra,
         status="ok" if request.path == "/health" else "running",
         version=VERSION, controlReady=state["configured"], controlPaused=state["paused"],
         priceFeed="yahoo", sessionConnected=False, cloudExecution=False,
@@ -271,8 +272,8 @@ def not_found(_error):
 def startup():
     advisor.check_on_boot()
     if len(os.getenv("MX16_SESSION_SECRET", "")) < 32:
-        print("WARNING: MX16_SESSION_SECRET must be >= 32 chars", file=sys.stderr)
-    if os.environ.get("DO701_FEED_DISABLED") != "1":
+        print("Optional Yahoo socket feed is disabled until configured.", file=sys.stderr)
+    elif os.environ.get("DO701_FEED_DISABLED") != "1":
         feed.start()
 
 
