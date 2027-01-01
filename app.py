@@ -19,7 +19,7 @@ import sessions
 import advisor
 from price_feed import feed
 
-VERSION = "DO701-hub-1.5"
+VERSION = "DO701-hub-1.6"
 STARTED = time.monotonic()
 
 app = Flask(__name__, static_folder=None)

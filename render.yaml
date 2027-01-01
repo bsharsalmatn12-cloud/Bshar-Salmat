@@ -11,3 +11,7 @@ services:
         generateValue: true
       - key: MX16_SESSION_SECRET
         generateValue: true
+      - key: XPL_API_KEY
+        sync: false
+      - key: DO701_AI_CHECK
+        value: "0"

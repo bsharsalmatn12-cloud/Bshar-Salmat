@@ -41,12 +41,38 @@ class AdvisorTests(unittest.TestCase):
                              headers=dict(self.admin_header, Origin="https://outside.invalid"))
         self.assertEqual(r.status_code,403)
         self.assertNotIn("Access-Control-Allow-Origin",self.client.options(self.prefix+"/admin").headers)
-        for route in ("/review","/pair"):
+        for route in ("/review","/pair","/link"):
             r = self.client.options(self.prefix+route)
             self.assertEqual(r.headers["Access-Control-Allow-Origin"],"*")
             self.assertIn("Authorization",r.headers["Access-Control-Allow-Headers"])
         for key in (self.admin,self.provider):
             self.assertNotIn(key.encode(), self.client.get("/health").data)
+
+    def test_device_check_is_free_and_respects_revocation(self):
+        phone = self.pair()
+        path = self.prefix + "/link"
+        with patch("advisor.request_model") as model:
+            self.assertTrue(self.client.get("/health").json["ai"]["linkCheck"])
+            self.assertEqual(self.client.post(path, json={}).status_code, 401)
+            self.assertEqual(self.client.post(path, headers=phone, json={"bars":[]}).status_code, 400)
+            reply = self.client.post(path, headers=phone, json={})
+            self.assertEqual(reply.status_code, 200)
+            self.assertLessEqual(reply.json["ttl"], 86400)
+            self.assertGreater(reply.json["ttl"], 0)
+            self.assertFalse(reply.json["cloudExecution"])
+            self.action("revoke")
+            self.assertEqual(self.client.post(path, headers=phone, json={}).status_code, 401)
+            model.assert_not_called()
+
+    def test_truncated_answer_cannot_approve(self):
+        phone = self.pair()
+        with patch("advisor.http.client.HTTPSConnection") as http:
+            resp = http.return_value.getresponse.return_value
+            resp.status = 200
+            resp.read.return_value = json.dumps({"choices":[{"finish_reason":"length",
+                "message":{"content":'{"trend":"UP","reason":"momentum"}'}}]}).encode()
+            self.assertEqual(self.review(phone).json["error"], "format")
+            self.assertEqual(self.review(phone).headers["Retry-After"], "60")
 
     def test_expired_and_rotated(self):
         code = self.action()["code"]
@@ -188,7 +214,10 @@ class AdvisorTests(unittest.TestCase):
             self.assertEqual(health.json["ai"]["status"], "plan_limit")
             self.assertNotIn(b"card_required",health.data)
             advisor.link.calls.clear()
-            self.assertEqual(self.review(phone).json["error"],"plan_limit")
+            denied = self.review(phone)
+            self.assertEqual(denied.status_code, 402)
+            self.assertEqual(denied.json["error"], "plan_limit")
+            self.assertNotIn(b"card_required", denied.data)
             conn.assert_called_once()
 
     def test_no_unknown_provider_detail_is_exposed(self):

@@ -104,9 +104,16 @@ const modelMessages={
   model_unavailable:"تعذّر العثور على مسار النموذج",provider_down:"خدمة النموذج غير متاحة مؤقتاً",
   format:"وصل رد لا يطابق صيغة التحليل",network:"انقطع الاتصال بالمزوّد",provider_error:"تعذّرت استجابة المزوّد"
 };
-let hideTimer,deadline=0,infoPolls=0;
+let hideTimer,deadline=0,infoPolls=0,clockTimer;
+function countdown(){
+ const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+ if(!seconds){hideCode();return}
+ const label=el("expires-phone");
+ label.hidden=false;
+ label.textContent="ينتهي رمز الهاتف خلال "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+}
 function hideCode(){
- clearTimeout(hideTimer);el('pair-code').hidden=true;el('pair-code').textContent='';deadline=0;
+ clearInterval(clockTimer);el("expires-phone").hidden=true;clearTimeout(hideTimer);el('pair-code').hidden=true;el('pair-code').textContent='';deadline=0;
 }
 window.addEventListener('pagehide',hideCode);
 document.addEventListener('visibilitychange',()=>{if(Date.now()>=deadline)hideCode()});
@@ -115,10 +122,11 @@ async function modelInfo(){
    const r=await fetch('/health',{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
    const {ai}=await r.json();
    if(!r.ok||!ai)throw Error();
+   el('model').dataset.verified=String(ai.status==='verified');
    el('model').textContent='DeepSeek Flash · '+(modelMessages[ai.status]||'تعذّر التحقق')+
      (ai.checked?' · '+new Date(ai.checked*1000).toLocaleTimeString('ar'):'');
    if(ai.status==='checking'&&++infoPolls<=4)setTimeout(modelInfo,3000);
- }catch{el('model').textContent='تعذّرت قراءة حالة الذكاء'}
+ }catch{el('model').dataset.verified='false';el('model').textContent='تعذّرت قراءة حالة الذكاء'}
 }
 async function manageAI(action){
  if(busy)return;
@@ -140,7 +148,7 @@ async function manageAI(action){
    if(action==='issue'){
      if(!/^[A-Z2-9]{12}$/.test(data.code))throw Error();
      el('pair-code').textContent=data.code.match(/.{4}/g).join(' ');
-     el('pair-code').hidden=false;deadline=Date.now()+180000;hideTimer=setTimeout(hideCode,180000);
+     el('pair-code').hidden=false;deadline=Date.now()+180000;hideTimer=setTimeout(hideCode,180000);countdown();clockTimer=setInterval(countdown,1000);
      report('أدخل الرمز في DO701 مرة واحدة خلال ٣ دقائق.');
    }else report(action==='test'?'نجح اختبار النموذج دون إرسال أسعار.':'أُلغي ربط الذكاء والرمز السابق.');
  }catch{report('تعذّر التحقّق من نتيجة الطلب. حدّث الحالة.',true)}
