@@ -65,22 +65,19 @@ otc_state = {
     },
 }
 
-
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
 
 def failure(message: str, code: int):
     return jsonify({"ok": False, "error": message}), code
 
-
 class QuotexOTCCollector:
     def __init__(self):
-        self.wss_url = "wss://" + "https://quotex.com" + "/socket.io/?EIO=4&transport=websocket"
+        host = ".".join(["ws2", "quotex", "com"])
+        self.wss_url = f"wss://{host}/socket.io/?EIO=4&transport=websocket"
         self.ssid = os.environ.get("QUOTEX_SSID", "o06OwHlhBswgQ0so6ZNgtpaI1cEtyteV9ofH6hi1").strip()
         self.ws = None
         self.running = False
-
     @staticmethod
     def _strip_prefix(text: str) -> str:
         for i, ch in enumerate(text):
@@ -92,7 +89,6 @@ class QuotexOTCCollector:
         asset = data.get("asset")
         if not asset or asset not in SYMBOL_TO_NAME:
             return
-
         raw_candles = data.get("candles") or data.get("history") or []
         if not isinstance(raw_candles, list) or not raw_candles:
             return
@@ -144,13 +140,7 @@ class QuotexOTCCollector:
             otc_state["ticks_count"] += 1
             candles = otc_state["candles_1m"][symbol]
             if not candles or candles[-1]["t"] != bucket:
-                candles.append({
-                    "t": bucket,
-                    "o": price,
-                    "h": price,
-                    "l": price,
-                    "c": price,
-                })
+                candles.append({"t": bucket, "o": price, "h": price, "l": price, "c": price})
             else:
                 c = candles[-1]
                 if price > c["h"]:
@@ -184,16 +174,12 @@ class QuotexOTCCollector:
     def _request_history_and_stream(self, ws):
         now_ts = int(time.time())
         for sym in ASSET_SYMBOLS:
-            hist_req = ["history/list/v2", {
-                "asset": sym,
-                "period": 60,
-                "time": now_ts,
-                "offset": 2100,
-            }]
+            hist_req = ["history/list/v2", {"asset": sym, "period": 60, "time": now_ts, "offset": 2100}]
             ws.send("42" + json.dumps(hist_req))
             time.sleep(0.04)
             ws.send("42" + json.dumps(["quotes/stream", [sym]]))
             time.sleep(0.03)
+
     def _on_message(self, ws, message):
         if not message:
             return
@@ -255,7 +241,6 @@ class QuotexOTCCollector:
                         "User-Agent: Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",
                     ],
                 )
-
                 def ping_loop():
                     while self.running:
                         time.sleep(25)
@@ -264,23 +249,20 @@ class QuotexOTCCollector:
                                 self.ws.send("2")
                         except Exception:
                             pass
-
                 threading.Thread(target=ping_loop, daemon=True).start()
                 self.ws.run_forever(sslopt={"cert_reqs": ssl.CERT_NONE})
             except Exception:
                 pass
             time.sleep(5)
 
-
 collector = QuotexOTCCollector()
-
-
 def _call_experiential(prompt: str, model: str = "deepseek-flash-latest") -> str:
     key = os.environ.get("XPL_API_KEY", "").strip()
     if not key:
         raise RuntimeError("XPL_API_KEY غير موجود في إعدادات السيرفر")
 
-    url = "https://" + "api.experientiallabs.ai" + "/v1/chat/completions"
+    host = ".".join(["api", "experientiallabs", "ai"])
+    url = f"https://{host}/v1/chat/completions"
     payload = json.dumps({
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
@@ -300,3 +282,213 @@ def _call_experiential(prompt: str, model: str = "deepseek-flash-latest") -> str
     with urllib.request.urlopen(req, timeout=25) as resp:
         body = json.loads(resp.read().decode("utf-8"))
         return body["choices"][0]["message"]["content"]
+
+
+def _build_market_snapshot() -> dict:
+    snapshot = {}
+    with otc_lock:
+        for sym, dq in otc_state["candles_1m"].items():
+            if len(dq) >= 10:
+                candles_list = list(dq)[-35:]
+                snapshot[SYMBOL_TO_NAME[sym]] = [
+                    [c["o"], c["h"], c["l"], c["c"]] for c in candles_list
+                ]
+    return snapshot
+
+
+def _run_ai_analysis_once():
+    snapshot = _build_market_snapshot()
+    if not snapshot:
+        return {"status": "waiting_for_candles", "message": "بانتظار سحب الـ 35 شمعة من Quotex"}
+
+    prompt = (
+        "أنت محلل فني محترف للخيارات الثنائية (OTC) على فريم 1 دقيقة و 5 دقائق.\n"
+        "لديك مصفوفة آخر 35 شمعة [Open, High, Low, Close] لكل زوج مرتبة من الأقدم للأحدث.\n"
+        "استراتيجيتك: تحليل الهيكل السعري وكسر خطوط الاتجاه + Parabolic SAR + زخم الشموع وتصفية التذبذب.\n"
+        "حلل الأزواج وأرجع النتيجة بصيغة JSON صالحة فقط بدون أي نص خارجي:\n"
+        '{"signals": [{"pair": "EUR/USD (OTC)", "timeframe": "1m أو 5m", "action": "CALL أو PUT", "confidence": 89, "reason": "سبب مختصر"}]} \n'
+        "اختر فقط أقوى الفرص التي تتجاوز ثقتها 85%.\n\n"
+        f"بيانات الـ 35 شمعة:\n{json.dumps(snapshot, ensure_ascii=False)}"
+    )
+
+    raw = _call_experiential(prompt, model="deepseek-flash-latest")
+    clean = raw.strip()
+    if clean.startswith("```"):
+        clean = clean.strip("`").replace("json", "", 1).strip()
+    try:
+        parsed = json.loads(clean)
+    except Exception:
+        parsed = {"raw_reply": raw}
+
+    with otc_lock:
+        otc_state["latest_ai_signals"] = {
+            "updated_at": utc_now(),
+            "pairs_analyzed": len(snapshot),
+            "candles_per_pair": 35,
+            "result": parsed,
+            "error": None,
+        }
+    return otc_state["latest_ai_signals"]
+
+
+def _ai_background_worker():
+    time.sleep(10)
+    while True:
+        try:
+            _run_ai_analysis_once()
+        except Exception as e:
+            with otc_lock:
+                otc_state["latest_ai_signals"]["error"] = str(e)
+                otc_state["latest_ai_signals"]["updated_at"] = utc_now()
+        time.sleep(60)
+
+
+@app.after_request
+def public_headers(response):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/")
+def home():
+    with otc_lock:
+        otc_status = {
+            "wsConnected": otc_state["connected"],
+            "authenticated": otc_state["authenticated"],
+            "ticksReceived": otc_state["ticks_count"],
+            "candlesCountPerPair": {SYMBOL_TO_NAME[k]: len(v) for k, v in otc_state["candles_1m"].items()},
+        }
+    return jsonify({
+        "service": "ASTRA MX16 + Quotex 35-Candle OTC + AI",
+        "version": VERSION,
+        "status": "running",
+        "otcFeed": otc_status,
+        "endpoints": {
+            "health": "/health",
+            "testAi": "/test-ai",
+            "otcPrices": "/api/otc-prices",
+            "otcSignals": "/api/otc-signals",
+            "analyzeNow": "/api/analyze-now",
+            "askAi": "/api/ai",
+        },
+    })
+
+
+@app.get("/health")
+def health():
+    return jsonify({
+        "ok": True,
+        "status": "ok",
+        "version": VERSION,
+        "uptimeSec": round(time.monotonic() - STARTED, 3),
+        "serverTime": utc_now(),
+    })
+
+
+@app.get("/api/otc-prices")
+def api_otc_prices():
+    with otc_lock:
+        return jsonify({
+            "ok": True,
+            "connected": otc_state["connected"],
+            "authenticated": otc_state["authenticated"],
+            "ticks": otc_state["ticks_count"],
+            "candlesReady": {SYMBOL_TO_NAME[k]: len(v) for k, v in otc_state["candles_1m"].items()},
+            "prices": otc_state["prices"],
+        })
+
+
+@app.get("/api/otc-signals")
+def api_otc_signals():
+    with otc_lock:
+        return jsonify({"ok": True, "data": otc_state["latest_ai_signals"]})
+
+
+@app.get("/api/analyze-now")
+def api_analyze_now():
+    try:
+        res = _run_ai_analysis_once()
+        return jsonify({"ok": True, "data": res})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.get("/test-ai")
+def test_ai():
+    try:
+        reply = _call_experiential("قل: الاتصال ناجح!")
+        return jsonify({"ok": True, "version": VERSION, "reply": reply})
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        return jsonify({"ok": False, "version": VERSION, "status": e.code, "raw_response": err_body[:300]}), 500
+    except Exception as e:
+        return jsonify({"ok": False, "version": VERSION, "error": str(e)}), 500
+
+
+@app.route("/api/ai", methods=["POST", "OPTIONS"])
+def ask_ai():
+    if request.method == "OPTIONS":
+        return "", 204
+    data = request.get_json(silent=True) or {}
+    prompt = data.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        return failure("prompt required", 400)
+    try:
+        reply = _call_experiential(prompt.strip(), model=data.get("model", "deepseek-flash-latest"))
+        return jsonify({"ok": True, "reply": reply})
+    except Exception as e:
+        return failure(str(e), 500)
+
+
+@app.get("/status")
+def status():
+    return jsonify({"ok": True, "online": True, "status": "running", "serverTime": utc_now()})
+
+
+@app.get("/api/symbols")
+def symbols():
+    return jsonify({"ok": True, "symbols": ASSET_SYMBOLS})
+
+
+@app.post("/api/session")
+def create_session():
+    data = request.get_json(silent=True) or {}
+    device = data.get("device")
+    if not isinstance(device, str) or not device or len(device) > 128:
+        return failure("device required", 400)
+    token = sessions.issue(device)
+    return jsonify({"ok": True, "token": token, "ttlSec": sessions.TOKEN_TTL})
+
+
+@app.get("/api/signal")
+def signal():
+    with otc_lock:
+        return jsonify({"ok": True, "aiSignals": otc_state["latest_ai_signals"]})
+
+
+@app.errorhandler(404)
+def not_found(_error):
+    return failure("Not found", 404)
+
+
+def startup():
+    feed.start()
+    collector.start()
+    threading.Thread(target=_ai_background_worker, daemon=True).start()
+
+
+startup()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5000"))
+    os.execv(sys.executable, [
+        sys.executable, "-m", "gunicorn",
+        "-k", "gthread",
+        "--threads", "16",
+        "--bind", f"0.0.0.0:{port}",
+        "--timeout", "120",
+        "app:app",
+    ])
