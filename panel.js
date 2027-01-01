@@ -88,9 +88,11 @@ const modelMessages={
   not_configured:"تحقّق من إعداد المفتاح في Render",unauthorized:"أدخل مفتاح الإدارة الصحيح في الحقل أعلاه",
   provider_denied:"رفض المزوّد المفتاح أو صلاحية النموذج",quota:"استُنفد حد المزوّد مؤقتاً",
   busy:"هناك طلب قيد المعالجة",slow_down:"انتظر قليلاً قبل إعادة المحاولة",timeout:"انتهت مهلة الرد",
+  request_rejected:"رفض المزوّد صيغة الطلب",plan_limit:"الحصة أو خطة المزوّد لا تتيح الطلب",
+  model_unavailable:"تعذّر العثور على مسار النموذج",provider_down:"خدمة النموذج غير متاحة مؤقتاً",
   format:"وصل رد لا يطابق صيغة التحليل",network:"انقطع الاتصال بالمزوّد",provider_error:"تعذّرت استجابة المزوّد"
 };
-let hideTimer,deadline=0;
+let hideTimer,deadline=0,infoPolls=0;
 function hideCode(){
  clearTimeout(hideTimer);el('pair-code').hidden=true;el('pair-code').textContent='';deadline=0;
 }
@@ -103,6 +105,7 @@ async function modelInfo(){
    if(!r.ok||!ai)throw Error();
    el('model').textContent='DeepSeek Flash · '+(modelMessages[ai.status]||'تعذّر التحقق')+
      (ai.checked?' · '+new Date(ai.checked*1000).toLocaleTimeString('ar'):'');
+   if(ai.status==='checking'&&++infoPolls<=4)setTimeout(modelInfo,3000);
  }catch{el('model').textContent='تعذّرت قراءة حالة الذكاء'}
 }
 async function manageAI(action){

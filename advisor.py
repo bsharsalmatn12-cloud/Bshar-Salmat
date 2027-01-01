@@ -62,16 +62,22 @@ def request_model(bars):
     conn = http.client.HTTPSConnection(HOST, timeout=8, context=ssl.create_default_context())
     try:
         conn.request("POST", "/v1/chat/completions", payload, {
-            "Content-Type": "application/json",
+            "Content-Type": "application/json", "Accept": "application/json",
+            "User-Agent": "DO701/17.0",
             "Authorization": "Bearer " + os.environ["XPL_API_KEY"].strip()
         })
         res = conn.getresponse()
+        if res.status != 200:
+            print("DO701 AI upstream HTTP", int(res.status), flush=True)
         if res.status in (401, 403):
             raise ProviderFailure("provider_denied")
         if res.status == 429:
             raise ProviderFailure("quota")
         if res.status != 200:
-            raise ProviderFailure("provider_error")
+            codes = {400:"request_rejected", 402:"plan_limit", 404:"model_unavailable",
+                     408:"timeout", 422:"request_rejected", 451:"provider_denied",
+                     500:"provider_down", 502:"provider_down", 503:"provider_down", 504:"timeout"}
+            raise ProviderFailure(codes.get(res.status, "provider_error"))
         raw = res.read(32769)
         if len(raw) > 32768:
             raise ProviderFailure("format")
@@ -275,7 +281,8 @@ def check_on_boot():
             with link.lock:
                 if link.status == "checking":
                     link.status, link.checked = str(error), int(time.time())
-        except Exception:
+        except Exception as exc:
+            print("DO701 AI exception class:", type(exc).__name__, flush=True)
             with link.lock:
                 link.status, link.checked = "provider_error", int(time.time())
         finally:

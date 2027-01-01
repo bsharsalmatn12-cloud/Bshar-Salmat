@@ -6,6 +6,7 @@ import sqlite3
 import json
 import math
 import os
+import threading
 import sys
 import time
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ import sessions
 import advisor
 from price_feed import feed
 
-VERSION = "DO701-hub-1.3"
+VERSION = "DO701-hub-1.4"
 STARTED = time.monotonic()
 
 app = Flask(__name__, static_folder=None)
@@ -173,7 +174,6 @@ def ws_prices(ws):
 
     # Only the owning WebSocket thread writes. Superseded updates coalesce
     # per symbol, so one slow reader cannot block upstream polling.
-    import threading
     lock = threading.Lock()
     pending = {}
 
@@ -269,16 +269,25 @@ def not_found(_error):
     return failure("Not found", 404)
 
 
-def startup():
-    advisor.check_on_boot()
-    if len(os.getenv("MX16_SESSION_SECRET", "")) < 32:
-        print("Optional Yahoo socket feed is disabled until configured.", file=sys.stderr)
-    elif os.environ.get("DO701_FEED_DISABLED") != "1":
-        feed.start()
+# Some hosts preload the application in the Gunicorn master. Starting threads
+# during module import leaves a snapshot in each child with no running thread.
+_boot_lock = threading.Lock()
+_worker_pid = None
 
 
-if __name__ != "__main__":
-    startup()
+@app.before_request
+def start_worker_services():
+    global _worker_pid
+    pid = os.getpid()
+    if _worker_pid == pid:
+        return
+    with _boot_lock:
+        if _worker_pid == pid:
+            return
+        _worker_pid = pid
+        advisor.check_on_boot()
+        if len(os.getenv("MX16_SESSION_SECRET", "")) >= 32 and os.getenv("DO701_FEED_DISABLED") != "1":
+            feed.start()
 
 
 if __name__ == "__main__":

@@ -103,7 +103,8 @@ class AdvisorTests(unittest.TestCase):
         with patch("advisor.http.client.HTTPSConnection") as https:
             res=https.return_value.getresponse.return_value
             for status, err in ((401,"provider_denied"),(403,"provider_denied"),(429,"quota"),
-                                (302,"provider_error"),(200,"format")):
+                                (302,"provider_error"),(400,"request_rejected"),(402,"plan_limit"),
+                                (404,"model_unavailable"),(503,"provider_down"),(200,"format")):
                 res.status=status
                 res.read.return_value=b'{"choices":[{"message":{"content":"not a trend"}}]}'
                 with self.assertRaisesRegex(advisor.ProviderFailure,err):
@@ -158,3 +159,12 @@ class AdvisorTests(unittest.TestCase):
             advisor.check_on_boot().join(2)
             self.assertEqual(advisor.info()["status"],"provider_denied")
             self.assertNotIn(self.provider, str(advisor.info()))
+
+    def test_worker_launches_once_after_preload(self):
+        with patch("app._worker_pid", None), patch("advisor.check_on_boot") as check:
+            self.client.get("/health")
+            self.client.get("/health")
+            check.assert_called_once_with()
+            with patch("app.os.getpid",return_value=497):
+                self.client.get("/status")
+                self.assertEqual(check.call_count,2)

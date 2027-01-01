@@ -75,7 +75,7 @@ def main():
         args = [sys.executable, "-m", "gunicorn",
                 "-k", "gthread",
                 "--bind", f"fd://{fd}",
-                "--workers", "1", "--threads", "4",
+                "--workers", "1", "--threads", "4", "--preload",
                 "--timeout", "30", "--log-level", "warning",
                 "app:app"]
         proc = subprocess.Popen(args, pass_fds=(fd,), env={**os.environ,"DO701_FEED_DISABLED":"1","DO701_AI_CHECK":"0"},
@@ -112,7 +112,7 @@ def main():
 
             # Detect version — works with either deployed app.py
             version = health["version"]
-            if version in ("MX16-price-hub-1.0", "DO701-hub-1.1", "DO701-hub-1.2", "DO701-hub-1.3"):
+            if version in ("MX16-price-hub-1.0", "DO701-hub-1.1", "DO701-hub-1.2", "DO701-hub-1.3", "DO701-hub-1.4"):
                 expected_feed = "yahoo"
                 has_price_hub = True
             elif version == "MX16-control-1.0":
