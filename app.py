@@ -6,17 +6,18 @@ import math
 import os
 import sys
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request
 from flask_sock import Sock
-from openai import OpenAI
 
 from control import initialize, panel, ROUTE
 import sessions
 from price_feed import feed
 
-VERSION = "MX16-price-hub-1.2"
+VERSION = "MX16-price-hub-1.3"
 STARTED = time.monotonic()
 
 app = Flask(__name__, static_folder=None)
@@ -220,55 +221,74 @@ def signal():
 # ============================================================
 #  AI INTEGRATION (Experiential Labs)
 # ============================================================
-def _get_ai_client():
+def _call_experiential(prompt: str, model: str = "deepseek-flash-latest") -> str:
     key = os.environ.get("XPL_API_KEY", "").strip()
     if not key:
-        return None
-    endpoint = "https://" + "api.experientiallabs.ai" + "/v1"
-    return OpenAI(
-        base_url=endpoint,
-        api_key=key,
+        raise RuntimeError("XPL_API_KEY غير موجود في إعدادات السيرفر")
+
+    url = "https://" + "api.experientiallabs.ai" + "/v1/chat/completions"
+    payload = json.dumps({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+    }).encode("utf-8")
+
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0",
+        },
+        method="POST",
     )
+
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+        return body["choices"][0]["message"]["content"]
 
 
 @app.get("/test-ai")
 def test_ai():
-    client = _get_ai_client()
-    if not client:
-        return jsonify({"ok": False, "error": "XPL_API_KEY غير موجود في إعدادات السيرفر"}), 500
     try:
-        res = client.chat.completions.create(
-            model="deepseek-flash-latest",
-            messages=[{"role": "user", "content": "قل: الاتصال ناجح!"}],
-        )
+        reply = _call_experiential("قل: الاتصال ناجح!")
         return jsonify({
             "ok": True,
-            "model": "deepseek-flash-latest",
-            "reply": res.choices[0].message.content,
+            "version": VERSION,
+            "reply": reply,
         })
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        return jsonify({
+            "ok": False,
+            "version": VERSION,
+            "status": e.code,
+            "raw_response": err_body[:300],
+        }), 500
     except Exception as e:
-        return jsonify({"ok": False, "error": str(e)}), 500
+        return jsonify({
+            "ok": False,
+            "version": VERSION,
+            "error": str(e),
+        }), 500
 
 
 @app.route("/api/ai", methods=["POST", "OPTIONS"])
 def ask_ai():
     if request.method == "OPTIONS":
         return "", 204
-    client = _get_ai_client()
-    if not client:
-        return failure("XPL_API_KEY missing on server", 503)
     data = request.get_json(silent=True) or {}
     prompt = data.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
         return failure("prompt required", 400)
     try:
-        res = client.chat.completions.create(
+        reply = _call_experiential(
+            prompt.strip(),
             model=data.get("model", "deepseek-flash-latest"),
-            messages=[{"role": "user", "content": prompt.strip()}],
         )
         return jsonify({
             "ok": True,
-            "reply": res.choices[0].message.content,
+            "reply": reply,
         })
     except Exception as e:
         return failure(str(e), 500)
