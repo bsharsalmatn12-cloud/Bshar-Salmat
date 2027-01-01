@@ -72,8 +72,7 @@ def settings():
         return jsonify(read(db))
 
 
-@panel.post(ROUTE)
-def update():
+def admin_error():
     if not available():
         return jsonify(ok=False, error="not_configured"), 503
     origin = request.headers.get("Origin")
@@ -82,8 +81,16 @@ def update():
             and origin == "http://" + request.host):
         return jsonify(ok=False, error="origin"), 403
     expected = "Bearer " + os.environ["MX16_ADMIN_KEY"]
-    if not hmac.compare_digest(request.headers.get("Authorization", "").encode(), expected.encode()):
+    if not hmac.compare_digest(request.headers.get("Authorization", "").encode("utf-8","replace"), expected.encode()):
         return jsonify(ok=False, error="unauthorized"), 401
+    return None
+
+
+@panel.post(ROUTE)
+def update():
+    error = admin_error()
+    if error is not None:
+        return error
     try:
         body = request.get_json(silent=True)
     except RecursionError:

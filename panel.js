@@ -10,6 +10,14 @@ function report(text,error=false){
 function clock(){
   if(!state)return;
   const age=Math.max(0,performance.now()-at,Date.now()-wall);
+  const old=age>45000;
+  el('checked').textContent=old?'حالة قديمة · حدّث الصفحة للتأكد':'آخر تحقق منذ '+Math.floor(age/1000)+' ث · التحليل على الهاتف';
+  if(old){
+    el('state').classList.remove('live');
+    el('status').textContent='الحالة غير مؤكدة';
+    el('clock').textContent='بانتظار المزامنة';
+    return;
+  }
   const seconds=Math.max(0,Math.floor((state.expiresAt-state.serverMs-age)/1000));
   const continuous=state.expiresAt===-1;
   const active=!state.paused && (continuous || seconds>0);
@@ -38,9 +46,9 @@ async function refresh(body=null){
     if(!response.ok)throw Error();
     const data=await response.json();
     if(data.ok!==true || data.schema!==1 || !Object.hasOwn(plans,data.plan) || data.cloudExecution!==false)throw Error();
-    at=performance.now();wall=Date.now();state=data;
+    at=performance.now();wall=Date.now();state=data;dirty=false;
     el('current').textContent=plans[data.plan];
-    el('rev').textContent='MX16 · '+data.revision.slice(0,7);
+    el('rev').textContent='DO701 · '+data.revision.slice(0,7);
     el('control').elements.plan.value=data.plan;
     clock();
     report(!data.configured?'يلزم إعداد مفتاح الإدارة في Render.':body?(body.paused?'أُرسِل الإيقاف. يتحقق الهاتف عند المزامنة التالية.':'تم الحفظ. راجع الاستراتيجية على الهاتف.'):'',!data.configured);
@@ -49,7 +57,7 @@ async function refresh(body=null){
     report('تعذّر التحقق من الخادم. حدّث الحالة قبل إعادة المحاولة.',true);
   }finally{
     if(!state){
-      el('state').classList.remove('live');el('status').textContent='الحالة غير مؤكدة';
+      el('checked').textContent='تعذر تحديث الحالة';el('state').classList.remove('live');el('status').textContent='الحالة غير مؤكدة';
       el('current').textContent='—';el('clock').textContent='حدّث الحالة';el('rev').textContent='—';
     }
     clearTimeout(timer);el('sync').disabled=false;el('fields').disabled=!state?.configured;busy=false;
@@ -64,5 +72,61 @@ el('control').onsubmit=event=>{
 };
 el('key').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
 window.addEventListener('pagehide',()=>{el('key').value=''});
-setInterval(clock,1000);
+// Refresh only when visible. Never discard an unsaved form or a typed key.
+let dirty=false;
+el('control').addEventListener('input',()=>{dirty=true});
+async function checkState(){
+  if(document.hidden||busy||dirty||el('key').value||!state)return;
+  if(performance.now()-at>=30000||Date.now()-wall>=30000)await refresh();
+}
+document.addEventListener('visibilitychange',checkState);
+setInterval(()=>{clock();checkState()},1000);
 refresh();
+
+const modelMessages={
+  verified:"وصل رد صالح من النموذج",untested:"المفتاح مُعدّ ولم يُختبر بعد",disabled:"يلزم إعداد XPL_API_KEY على Render",
+  not_configured:"تحقّق من إعداد المفتاح في Render",unauthorized:"أدخل مفتاح الإدارة الصحيح في الحقل أعلاه",
+  provider_denied:"رفض المزوّد المفتاح أو صلاحية النموذج",quota:"استُنفد حد المزوّد مؤقتاً",
+  busy:"هناك طلب قيد المعالجة",slow_down:"انتظر قليلاً قبل إعادة المحاولة",timeout:"انتهت مهلة الرد",
+  format:"وصل رد لا يطابق صيغة التحليل",network:"انقطع الاتصال بالمزوّد",provider_error:"تعذّرت استجابة المزوّد"
+};
+let hideTimer,deadline=0;
+function hideCode(){
+ clearTimeout(hideTimer);el('pair-code').hidden=true;el('pair-code').textContent='';deadline=0;
+}
+window.addEventListener('pagehide',hideCode);
+document.addEventListener('visibilitychange',()=>{if(Date.now()>=deadline)hideCode()});
+async function modelInfo(){
+ try{
+   const r=await fetch('/health',{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+   const {ai}=await r.json();
+   if(!r.ok||!ai)throw Error();
+   el('model').textContent='DeepSeek Flash · '+(modelMessages[ai.status]||'تعذّر التحقق')+
+     (ai.checked?' · '+new Date(ai.checked*1000).toLocaleTimeString('ar'):'');
+ }catch{el('model').textContent='تعذّرت قراءة حالة الذكاء'}
+}
+async function manageAI(action){
+ if(busy)return;
+ const key=el('key').value.trim();
+ if(!key){el('key').focus();report('أدخل مفتاح الإدارة أولاً',true);return}
+ busy=true;el('key').value='';el('sync').disabled=el('fields').disabled=true;
+ if(action!=='test')hideCode();
+ report('جارٍ التحقّق…');
+ try{
+   const response=await fetch('/api/v1/ai/admin',{method:'POST',cache:'no-store',credentials:'omit',
+     redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+     body:JSON.stringify({action})});
+   const data=await response.json();
+   if(!response.ok||data.ok!==true){report(modelMessages[data.error]||'تعذّر إتمام العملية',true);return}
+   if(action==='issue'){
+     if(!/^[A-Z2-9]{12}$/.test(data.code))throw Error();
+     el('pair-code').textContent=data.code.match(/.{4}/g).join(' ');
+     el('pair-code').hidden=false;deadline=Date.now()+180000;hideTimer=setTimeout(hideCode,180000);
+     report('أدخل الرمز في DO701 مرة واحدة خلال ٣ دقائق.');
+   }else report(action==='test'?'نجح اختبار النموذج دون إرسال أسعار.':'أُلغي ربط الذكاء والرمز السابق.');
+ }catch{report('تعذّر التحقّق من نتيجة الطلب. حدّث الحالة.',true)}
+ finally{el('sync').disabled=false;el('fields').disabled=!state?.configured;busy=false;modelInfo()}
+}
+for(const op of ['issue','revoke','test'])el(op).onclick=()=>manageAI(op);
+el('sync').addEventListener('click',modelInfo);
+modelInfo();

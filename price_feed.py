@@ -1,5 +1,6 @@
 """Price fetcher + broadcaster (Yahoo Finance)."""
 import logging
+import math
 import os
 import threading
 import time
@@ -12,7 +13,11 @@ except ImportError:
 log = logging.getLogger(__name__)
 
 DEFAULT_SYMBOLS = ["KFH.KW", "NBK.KW", "ZAIN.KW", "BURG.KW", "HUMK.KW"]
-POLL_INTERVAL = float(os.getenv("MX16_POLL_INTERVAL", "30"))
+try:
+    interval = float(os.getenv("MX16_POLL_INTERVAL", "30"))
+except ValueError:
+    interval = 30
+POLL_INTERVAL = max(15, min(interval, 3600)) if math.isfinite(interval) else 30
 
 
 def _symbols():
@@ -73,35 +78,50 @@ class PriceFeed:
             progress=False,
             auto_adjust=False,
             threads=False,
+            timeout=8,
+            ignore_tz=False,
         )
         if df is None or df.empty:
             return
         close = df["Close"]
         now = int(time.time())
-        entries = {}
-        if getattr(close, "ndim", 1) == 1:
-            sym = self.symbols[0]
-            series = close.dropna()
-            if len(series) >= 2:
-                entries[sym] = (float(series.iloc[-1]), float(series.iloc[-2]))
-        else:
-            for sym in self.symbols:
-                if sym not in close.columns:
-                    continue
+        changes = {}
+        for sym in self.symbols:
+            if getattr(close, "ndim", 1) == 1:
+                if len(self.symbols) != 1:
+                    return
+                series = close.dropna()
+            elif sym in close.columns:
                 series = close[sym].dropna()
-                if len(series) >= 2:
-                    entries[sym] = (float(series.iloc[-1]), float(series.iloc[-2]))
-        if not entries:
-            return
+            else:
+                continue
+            if len(series) < 2:
+                continue
+            last = series.index[-1]
+            if getattr(last, "tzinfo", None) is None:
+                continue
+            ts = int(last.timestamp())
+            price, prev = float(series.iloc[-1]), float(series.iloc[-2])
+            if ts <= 0 or ts > now + 2 or not all(math.isfinite(x) and x > 0 for x in (price, prev)):
+                continue
+            # Source time stays unchanged on stale polls, weekends and market closures.
+            changes[sym] = {"price": price, "change": price - prev, "ts": ts}
+        pending = []
         with self._lock:
-            for sym, (price, prev) in entries.items():
-                entry = {"price": price, "change": price - prev, "ts": now}
+            for sym, entry in changes.items():
+                old = self.latest.get(sym)
+                if old and (entry == old or entry["ts"] < old["ts"]):
+                    continue
                 self.latest[sym] = entry
-                for fn in list(self.subscribers):
-                    try:
-                        fn(sym, entry)
-                    except Exception:
-                        log.exception("Subscriber failed")
+                pending.append((sym, entry))
+            listeners = tuple(self.subscribers)
+        # Never hold the price-cache lock during I/O.
+        for sym, entry in pending:
+            for fn in listeners:
+                try:
+                    fn(sym, entry.copy())
+                except Exception:
+                    log.exception("Subscriber failed")
 
 
 feed = PriceFeed()

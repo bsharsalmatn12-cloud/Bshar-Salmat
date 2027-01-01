@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>ASTRA MX 16 · إدارة الاستراتيجيات</title>
+<title>DO701 · إدارة الاستراتيجيات</title>
 <link rel="stylesheet" href="/panel.css">
 <script defer src="/panel.js"></script>
 </head>
 <body>
 <main>
 <header>
-<div dir="ltr" class="brand"><svg aria-hidden="true" width="31" height="26" viewBox="0 0 36 30"><path d="M0 30L16 1h4l16 29h-7L18 10 7 30Z" fill="#f3cc89"/><path d="m11 30 7-13 7 13-7-4Z" fill="#fff"/></svg>ASTRA <small>MX 16</small></div>
+<div dir="ltr" class="brand"><svg aria-hidden="true" width="31" height="26" viewBox="0 0 30 26"><path d="M3 2H16L22 7H8V19H14L20 13H13L17 9H29L15 24H3Z" fill="#f3cc89"/><path d="M20 2H29V7H25Z" fill="#fff"/></svg>DO701 <small>17.0</small></div>
 <button id="sync">تحديث الحالة</button>
 </header>
 <section id="state" aria-live="polite">
@@ -18,6 +18,7 @@
 <p>الاستراتيجية على الخادم</p>
 <h1 id="current">بانتظار القراءة</h1>
 <div id="clock">ستظهر هنا مدة التفعيل المتبقية</div>
+<p id="checked">جارٍ التحقق من الخدمة</p>
 </section>
 <form id="control" autocomplete="off">
 <fieldset disabled id="fields">
@@ -33,6 +34,17 @@
 <label for="key">مفتاح الإدارة <bdi>MX16_ADMIN_KEY</bdi></label>
 <input dir="ltr" autocomplete="off" type="password" id="key" required maxlength="512" placeholder="••••••••••••••••">
 <div class="actions"><button type="submit" id="start">تفعيل الاختيار</button><button type="submit" id="stop">إيقاف الإشارات</button></div>
+<div id="ai-card">
+<h2>ربط التحليل الذكي</h2>
+<p id="model">جارٍ التحقّق من إعداد الذكاء</p>
+<p>أدخل مفتاح الإدارة في الحقل أعلاه واضغط زر الربط. أدخل الرمز في الهاتف خلال ٣ دقائق. لا تشاركه مع أحد. الربط الجديد يلغي ربط الهاتف السابق عند استخدام الرمز.</p>
+<output id="pair-code" dir="ltr" hidden></output>
+<div class="ai-tools">
+<button type="button" id="issue">رمز ربط الهاتف</button>
+<button type="button" id="test">اختبار الذكاء</button>
+<button type="button" id="revoke">إلغاء الربط</button>
+</div>
+</div>
 </fieldset>
 <div id="message" role="status"></div>
 </form>

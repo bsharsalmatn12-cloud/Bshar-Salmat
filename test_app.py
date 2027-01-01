@@ -2,6 +2,7 @@
 import os
 import secrets
 import unittest
+import sqlite3
 from unittest.mock import patch
 
 # Prevent price_feed from starting its background thread on import
@@ -58,6 +59,23 @@ class HealthContract(unittest.TestCase):
         self.assertEqual(response.json["priceFeed"], "yahoo")
         self.assertFalse(response.json["sessionConnected"])
         self.assertTrue(response.json["serverTime"].endswith("Z"))
+
+    def test_unavailable_state_never_returns_healthy(self):
+        for exc in [sqlite3.OperationalError(), OSError(), TypeError()]:
+            with patch("app.database", side_effect=exc):
+                response = self.client.get("/health")
+                self.assertEqual(response.status_code, 503)
+                self.assertFalse(response.json["controlReady"])
+                self.assertFalse(response.json["ok"])
+        self.assertTrue(self.client.get("/health").json["ok"])
+
+    def test_no_key_disables_remote_control_only(self):
+        with patch.dict("os.environ", MX16_ADMIN_KEY=""):
+            data = self.client.get("/health").json
+            self.assertFalse(data["controlReady"])
+            self.assertTrue(data["controlPaused"])
+            self.assertFalse(data["cloudExecution"])
+            self.assertTrue(data["online"])
 
     def test_request_limits_and_legacy_preflight(self):
         self.assertEqual(self.client.options("/sync-session").status_code, 204)

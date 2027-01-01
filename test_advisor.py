@@ -1,0 +1,140 @@
+import json
+import os
+import secrets
+import unittest
+from unittest.mock import patch
+
+with patch("price_feed.feed.start"), patch.dict(os.environ, DO701_AI_CHECK="0"):
+    from app import app
+import advisor
+
+
+class AdvisorTests(unittest.TestCase):
+    def setUp(self):
+        self.client = app.test_client()
+        self.prefix = advisor.PATH
+        self.admin, self.provider = secrets.token_hex(24), secrets.token_hex(25)
+        for ctx in (patch.dict(os.environ, MX16_ADMIN_KEY=self.admin, XPL_API_KEY=self.provider),
+                    patch.object(advisor, "link", advisor.Link()),
+                    patch("advisor.time.time", return_value=1800000012)):
+            ctx.start()
+            self.addCleanup(ctx.stop)
+        self.chart = {"bars": [[100, 101, 99, 100.1] for i in range(30)], "closedAt": 1800000000}
+        self.admin_header = {"Authorization": "Bearer " + self.admin}
+
+    def action(self, op="issue"):
+        r = self.client.post(self.prefix + "/admin", headers=self.admin_header, json={"action": op})
+        self.assertEqual(r.status_code, 200, r.json)
+        return r.json
+
+    def pair(self):
+        code = self.action()["code"]
+        resp = self.client.post(self.prefix + "/pair", json={"code": code})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json["ttl"], 86400)
+        self.assertEqual(self.client.post(self.prefix+"/pair", json={"code":code}).status_code, 401)
+        return {"Authorization": "Bearer " + resp.json["access"]}
+
+    def test_admin_and_preflight(self):
+        self.assertEqual(self.client.post(self.prefix+"/admin", json={"action":"issue"}).status_code,401)
+        r = self.client.post(self.prefix+"/admin", json={"action":"issue"},
+                             headers=dict(self.admin_header, Origin="https://outside.invalid"))
+        self.assertEqual(r.status_code,403)
+        self.assertNotIn("Access-Control-Allow-Origin",self.client.options(self.prefix+"/admin").headers)
+        for route in ("/review","/pair"):
+            r = self.client.options(self.prefix+route)
+            self.assertEqual(r.headers["Access-Control-Allow-Origin"],"*")
+            self.assertIn("Authorization",r.headers["Access-Control-Allow-Headers"])
+        for key in (self.admin,self.provider):
+            self.assertNotIn(key.encode(), self.client.get("/health").data)
+
+    def test_expired_and_rotated(self):
+        code = self.action()["code"]
+        advisor.link.until=0
+        self.assertEqual(self.client.post(self.prefix+"/pair",json={"code":code}).status_code,401)
+        first = self.pair()
+        second = self.pair()
+        self.assertEqual(self.review(first).status_code,401)
+        self.action("revoke")
+        self.assertEqual(self.review(second).status_code,401)
+        third = self.pair()
+        advisor.link.expiry=0
+        self.assertEqual(self.review(third).status_code,401)
+
+    def review(self, headers, **edits):
+        return self.client.post(self.prefix+"/review", json=dict(self.chart, **edits), headers=headers)
+
+    def test_exact_contract_and_age(self):
+        h = self.pair()
+        with patch("advisor.request_model") as upstream:
+            for denied in (self.admin_header,{}):
+                self.assertEqual(self.review(denied).status_code,401)
+            for patchdata in (dict(symbol="EUR"),dict(account="demo"),dict(model="model"),
+                              dict(prompt="outside"),dict(closedAt=True),dict(bars=[]),
+                              dict(bars=[[100,102,101,101]]*30),dict(bars=[[100,True,97,100]]*30),
+                              dict(bars=[[100,float("inf"),97,100]]*30)):
+                self.assertEqual(self.review(h, **patchdata).status_code,400)
+            self.assertEqual(self.review(h,closedAt=1799999940).status_code,409)
+            upstream.assert_not_called()
+
+    def test_provider_request_and_throttle(self):
+        h = self.pair()
+        with patch("advisor.http.client.HTTPSConnection") as https:
+            conn = https.return_value
+            resp = conn.getresponse.return_value
+            resp.status=200
+            resp.read.return_value=json.dumps({"choices":[{"message":{"content":
+                '{"trend":"UP","reason":"momentum"}'}}]}).encode()
+            result=self.review(h)
+            self.assertEqual(result.json["trend"],"UP")
+            self.assertFalse(result.json["cloudExecution"])
+            self.assertEqual(self.review(h).status_code,429)
+            conn.request.assert_called_once()
+            method, path, payload, headers = conn.request.call_args.args
+            self.assertEqual((method, path), ("POST","/v1/chat/completions"))
+            self.assertEqual(https.call_args.args[0], "api.experientiallabs.ai")
+            self.assertEqual(headers["Authorization"],"Bearer "+self.provider)
+            self.assertEqual(json.loads(json.loads(payload)["messages"][1]["content"]), self.chart["bars"])
+            self.assertNotIn(self.provider.encode(),result.data)
+            self.assertNotIn(self.admin.encode(),payload)
+            self.assertEqual(advisor.info()["status"],"verified")
+
+    def test_timeout_denial_and_bad_json(self):
+        with patch("advisor.http.client.HTTPSConnection") as https:
+            res=https.return_value.getresponse.return_value
+            for status, err in ((401,"provider_denied"),(403,"provider_denied"),(429,"quota"),
+                                (302,"provider_error"),(200,"format")):
+                res.status=status
+                res.read.return_value=b'{"choices":[{"message":{"content":"not a trend"}}]}'
+                with self.assertRaisesRegex(advisor.ProviderFailure,err):
+                    advisor.request_model(None)
+            res.read.side_effect=TimeoutError()
+            with self.assertRaisesRegex(advisor.ProviderFailure,"timeout"):
+                advisor.request_model(None)
+
+    def test_deny_late_and_revoked(self):
+        h=self.pair()
+        with patch("advisor.request_model",return_value={"trend":"WAIT","reason":"flat"}), \
+             patch("advisor.time.time",side_effect=[1800000055,1800000061,1800000061]):
+            self.assertEqual(self.review(h).status_code,409)
+        advisor.link.calls.clear()
+        def invalidate(_):
+            advisor.link.revoke()
+            return {"trend":"UP","reason":"breakout"}
+        with patch("advisor.request_model",side_effect=invalidate):
+            self.assertEqual(self.review(h).status_code,401)
+
+    def test_missing_key_and_test_action(self):
+        with patch.dict(os.environ,XPL_API_KEY=""):
+            data=self.client.get("/health").json
+            self.assertFalse(data["ai"]["configured"])
+            self.assertTrue(data["ok"])
+            self.assertEqual(self.review({}).status_code,503)
+        with patch("advisor.request_model",return_value={"trend":"WAIT","reason":"mixed"}) as model:
+            self.assertTrue(self.action("test")["ok"])
+            model.assert_called_once_with(None)
+
+    def test_echo_compatible(self):
+        with patch("advisor.request_model") as upstream:
+            self.assertEqual(self.client.post("/api/tunnel",json={"test":3}).json["echo"],{"test":3})
+            upstream.assert_not_called()

@@ -4,6 +4,7 @@ Works with both MX16-control-1.0 (control-only) and MX16-price-hub-1.0
 (control + price feed). Detects the deployed version from /health.
 """
 from concurrent.futures import ThreadPoolExecutor
+import os
 import json
 import socket
 import subprocess
@@ -77,7 +78,7 @@ def main():
                 "--workers", "1", "--threads", "4",
                 "--timeout", "30", "--log-level", "warning",
                 "app:app"]
-        proc = subprocess.Popen(args, pass_fds=(fd,),
+        proc = subprocess.Popen(args, pass_fds=(fd,), env={**os.environ,"DO701_FEED_DISABLED":"1","DO701_AI_CHECK":"0"},
                                 cwd=Path(__file__).resolve().parent,
                                 stderr=subprocess.PIPE)
         try:
@@ -111,7 +112,7 @@ def main():
 
             # Detect version — works with either deployed app.py
             version = health["version"]
-            if version == "MX16-price-hub-1.0":
+            if version in ("MX16-price-hub-1.0", "DO701-hub-1.1", "DO701-hub-1.2"):
                 expected_feed = "yahoo"
                 has_price_hub = True
             elif version == "MX16-control-1.0":

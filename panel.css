@@ -18,3 +18,8 @@ select,input[type=password]{width:100%;font-size:16px;min-height:49px;margin-bot
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px}.actions button{flex:1;padding:12px 5px}#start{background:var(--gold);color:#2d2110;border-color:transparent}#stop{color:#ffb7c0;background:#39252e;border-color:#653741}
 #message{color:#8de1c1;margin:10px 0 0;font-size:14px}#message.error{color:#ffb2b9}footer{margin-top:15px;border-top:1px solid var(--edge);padding-top:12px;line-height:1.9;font-size:12px}
 @media(max-width:350px){main{padding-inline:12px}.grid{grid-template-columns:1fr}.brand{letter-spacing:1px;gap:6px}.actions{font-size:13px}}
+#ai-card{margin-block:22px 12px;border:1px solid var(--edge);border-radius:20px;padding:16px;background:#1b1e23}
+#ai-card h2{font-size:16px;margin:0}#ai-card p{margin:7px 0 14px}#model{color:var(--gold)}
+.ai-tools{display:flex;gap:7px;flex-wrap:wrap}.ai-tools button{font-size:13px;padding:9px;flex:1 1 auto}
+#issue{color:var(--gold);border-color:#594c39}#revoke{color:#ffb7c0}
+#pair-code:not([hidden]){display:block;text-align:center;letter-spacing:.1em;background:#111418;border-radius:12px;color:#8de1c1;font:bold clamp(16px,5vw,22px) monospace;padding:14px 4px;margin-block:10px;user-select:all}
