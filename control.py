@@ -44,7 +44,8 @@ def read(db):
     rev, plan, expiry, updated = db.execute(
         "SELECT revision,plan,expiry,updated FROM strategy WHERE id=1").fetchone()
     now = now_ms()
-    if plan not in PLANS or expiry < -1 or updated > now or expiry > updated + 86400000:
+    if (not isinstance(rev, str) or len(rev) != 32 or any(c not in "0123456789abcdef" for c in rev)
+            or plan not in PLANS or expiry < -1 or updated > now or expiry > updated + 86400000):
         raise sqlite3.DataError("Invalid control state")
     return dict(ok=True, schema=1, plan=plan, revision=rev, serverMs=now,
                 paused=(0 <= expiry <= now) or not available(), expiresAt=expiry, updatedAt=updated,
@@ -109,7 +110,11 @@ def update():
         expiry = 0 if body["paused"] else (-1 if not body["hours"] else now + body["hours"] * 3600000)
         db.execute("UPDATE strategy SET revision=?,plan=?,expiry=?,updated=? WHERE id=1",
                    (secrets.token_hex(16), body["plan"], expiry, now))
-        return jsonify(read(db))
+        updated = read(db)
+    # Commit the transaction before waking the connected readers.
+    from live_control import announce
+    announce()
+    return jsonify(updated)
 
 
 @panel.errorhandler(sqlite3.Error)

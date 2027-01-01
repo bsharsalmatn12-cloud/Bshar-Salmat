@@ -88,7 +88,7 @@ def request_model(bars):
     try:
         conn.request("POST", "/v1/chat/completions", payload, {
             "Content-Type": "application/json", "Accept": "application/json",
-            "User-Agent": "DO701/17.0",
+            "User-Agent": "DO701/18.1",
             "Authorization": "Bearer " + os.environ["XPL_API_KEY"].strip()
         })
         res = conn.getresponse()
@@ -110,7 +110,10 @@ def request_model(bars):
             raise ProviderFailure("format")
         if time.monotonic() - started > 10:
             raise ProviderFailure("timeout")
-        out = json.loads(raw)["choices"][0]["message"]["content"]
+        choice = json.loads(raw)["choices"][0]
+        if not isinstance(choice, dict) or choice.get("finish_reason") not in (None, "stop"):
+            raise ProviderFailure("format")
+        out = choice["message"]["content"]
         if not isinstance(out, str) or len(out) > 512:
             raise ProviderFailure("format")
         out = out.strip()
@@ -185,13 +188,16 @@ link = Link()
 
 def info():
     with link.lock:
-        return dict(model=MODEL, configured=configured(), pairing=available() and configured(),
+        return dict(model=MODEL, configured=configured(), pairing=available() and configured(), linkCheck=True,
                     status=link.status if configured() else "disabled", checked=link.checked)
 
 
 @ai.after_request
 def cors(response):
-    if request.path in {PATH + "/pair", PATH + "/review"}:
+    if response.status_code == 429:
+        response.headers["Retry-After"] = "1" if request.path == PATH + "/pair" else "60"
+    if request.path in {PATH + "/pair", PATH + "/review", PATH + "/link"}:
+        response.headers["Access-Control-Expose-Headers"] = "Retry-After"
         response.headers["Access-Control-Allow-Origin"] = "*"
         response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
         response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
@@ -251,6 +257,21 @@ def pair():
         return jsonify(ok=True, access=link.client, ttl=86400)
 
 
+@ai.post(PATH + "/link")
+def check_link():
+    """Confirm device authorization without consuming a single model call."""
+    if not configured() or not available():
+        return fail("not_configured", 503)
+    if body() is None:
+        return fail("invalid_request", 400)
+    auth = request.headers.get("Authorization", "").encode()
+    with link.lock:
+        if not link.authorized(auth):
+            return fail("pair_again", 401)
+        ttl = max(0, math.floor(link.expiry - time.monotonic()))
+        return jsonify(ok=True, ttl=ttl, cloudExecution=False)
+
+
 def valid_bars(bars):
     if not isinstance(bars, list) or len(bars) != 30:
         return False
@@ -266,7 +287,10 @@ def valid_bars(bars):
 
 
 def model_error(exc):
-    return fail(str(exc), 429 if str(exc) in ("slow_down", "busy", "quota") else 502)
+    # Preserve the distinction between an account restriction and a network issue.
+    codes = {"plan_limit": 402, "slow_down": 429, "busy": 429, "quota": 429,
+             "timeout": 504, "provider_down": 503}
+    return fail(str(exc), codes.get(str(exc), 502))
 
 
 @ai.post(PATH + "/review")

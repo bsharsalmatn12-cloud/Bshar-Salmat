@@ -18,8 +18,9 @@ from control import initialize, panel, ROUTE, database, read
 import sessions
 import advisor
 from price_feed import feed
+import live_control
 
-VERSION = "DO701-hub-1.5"
+VERSION = "DO701-hub-1.7"
 STARTED = time.monotonic()
 
 app = Flask(__name__, static_folder=None)
@@ -27,7 +28,9 @@ initialize()
 app.register_blueprint(panel)
 app.register_blueprint(advisor.ai)
 app.config["MAX_CONTENT_LENGTH"] = 8192
+app.config["SOCK_SERVER_OPTIONS"] = {"max_message_size": 8192}
 sock = Sock(app)
+sock.route("/ws/control")(live_control.stream)
 
 
 def utc_now() -> str:
@@ -81,6 +84,7 @@ def home():
         "session": "/api/session",
         "symbols": "/api/symbols",
         "ws": "/ws/prices",
+        "controlStream": "/ws/control",
     })
 
 
@@ -102,7 +106,7 @@ def health():
                        sessionConnected=False, cloudExecution=False), 503
     extra = {"latestSymbols": sorted(feed.get_latest())} if request.path == "/status" else {}
     return jsonify(
-        ok=True, online=True, ai=advisor.info(), feedIntervalSec=300, referenceEnabled=len(os.getenv("MX16_SESSION_SECRET", "")) >= 32
+        ok=True, online=True, pushControl=1, ai=advisor.info(), feedIntervalSec=300, referenceEnabled=len(os.getenv("MX16_SESSION_SECRET", "")) >= 32
         and os.getenv("DO701_FEED_DISABLED") != "1", otcFeed=False, **extra,
         status="ok" if request.path == "/health" else "running",
         version=VERSION, controlReady=state["configured"], controlPaused=state["paused"],
