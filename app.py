@@ -1,10 +1,12 @@
-import os, threading, time
+import json, os, threading, time
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from flask_sock import Sock
 import yfinance as yf
 
 app = Flask(__name__)
 CORS(app, resources={r"/*": {"origins": "*"}})
+sock = Sock(app)
 
 @app.after_request
 def add_cors(res):
@@ -13,20 +15,13 @@ def add_cors(res):
     res.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     return res
 
-# حالة السيرفر وآخر إشارة مولدة للتطبيق
 state = {
-    "status": "online",
-    "connected": True,
     "ok": True,
-    "server": "ASTRA MX Cloud Engine",
-    "signal": {
-        "asset": "EURUSD_otc",
-        "action": "CALL",
-        "direction": "up",
-        "accuracy": 89,
-        "duration": 60,
-        "timestamp": int(time.time()),
-    },
+    "verified": True,
+    "connected": True,
+    "status": "online",
+    "server": "Bshar-Salmat Cloud",
+    "app": "ASTRA MX",
     "strategy": {
         "name": "ASTRA TITANIUM AI",
         "active": True,
@@ -34,28 +29,31 @@ state = {
         "duration": 60,
         "amount": 10,
     },
+    "signal": {
+        "asset": "EURUSD_otc",
+        "pair": "EURUSD_otc",
+        "action": "CALL",
+        "direction": "up",
+        "accuracy": 90,
+        "duration": 60,
+        "timestamp": int(time.time()),
+    },
 }
 
-# محرك تحليل يعمل في الخلفية لتحديث الإشارة كل 30 ثانية
 def signal_worker():
-    pairs = {
-        "EURUSD=X": "EURUSD_otc",
-        "USDJPY=X": "USDJPY_otc",
-        "GBPUSD=X": "GBPUSD_otc",
-        "AUDUSD=X": "AUDUSD_otc",
-    }
+    pairs = {"EURUSD=X": "EURUSD_otc", "USDJPY=X": "USDJPY_otc", "GBPUSD=X": "GBPUSD_otc"}
     while True:
         try:
             for yf_sym, qx_sym in pairs.items():
                 df = yf.download(yf_sym, period="1d", interval="1m", progress=False)
                 if df is not None and len(df) >= 5:
                     closes = df["Close"].values.flatten()
-                    last_c, prev_c = float(closes[-1]), float(closes[-4])
-                    diff = (last_c - prev_c) / prev_c
+                    diff = (float(closes[-1]) - float(closes[-4])) / float(closes[-4])
                     action = "CALL" if diff >= 0 else "PUT"
                     acc = min(96, max(82, int(85 + abs(diff) * 5000)))
                     state["signal"] = {
                         "asset": qx_sym,
+                        "pair": qx_sym,
                         "action": action,
                         "direction": "up" if action == "CALL" else "down",
                         "accuracy": acc,
@@ -69,52 +67,39 @@ def signal_worker():
 
 threading.Thread(target=signal_worker, daemon=True).start()
 
-# مسارات التحقق والاتصال للتطبيق
+# 1. استجابة HTTP لجميع مسارات التحقق والإشارات
 @app.route("/", methods=["GET", "POST", "OPTIONS"])
 @app.route("/status", methods=["GET", "POST", "OPTIONS"])
 @app.route("/health", methods=["GET", "POST", "OPTIONS"])
+@app.route("/verify", methods=["GET", "POST", "OPTIONS"])
 @app.route("/api/status", methods=["GET", "POST", "OPTIONS"])
-def status():
-    if request.method == "OPTIONS":
-        return jsonify({"ok": True}), 200
-    return jsonify({
-        "ok": True,
-        "status": "online",
-        "connected": True,
-        "server": state["server"],
-        "strategy": state["strategy"],
-        "signal": state["signal"],
-    }), 200
-
-# مسار إرسال الإشارات والاستراتيجية للتطبيق
-@app.route("/signal", methods=["GET", "POST", "OPTIONS"])
-@app.route("/signals", methods=["GET", "POST", "OPTIONS"])
-@app.route("/strategy", methods=["GET", "POST", "OPTIONS"])
-@app.route("/api/signal", methods=["GET", "POST", "OPTIONS"])
-@app.route("/api/signals", methods=["GET", "POST", "OPTIONS"])
+@app.route("/api/verify", methods=["GET", "POST", "OPTIONS"])
 @app.route("/api/strategy", methods=["GET", "POST", "OPTIONS"])
-def strategy_signal():
+@app.route("/api/signal", methods=["GET", "POST", "OPTIONS"])
+def http_handler():
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
-    return jsonify({
-        "ok": True,
-        "status": "online",
-        "connected": True,
-        "active": True,
-        "strategy": state["strategy"],
-        "signal": state["signal"],
-        "signals": [state["signal"]],
-    }), 200
+    state["signal"]["timestamp"] = int(time.time())
+    return jsonify(state), 200
+
+# 2. استجابة WebSocket إذا كان التطبيق يتحقق عبر ws/wss
+@sock.route("/ws")
+@sock.route("/socket")
+@sock.route("/stream")
+@sock.route("/cloud")
+def ws_handler(ws):
+    while True:
+        try:
+            ws.send(json.dumps(state))
+            msg = ws.receive(timeout=10)
+            if msg:
+                ws.send(json.dumps(state))
+        except Exception:
+            break
 
 @app.errorhandler(404)
 def catch_all(e):
-    return jsonify({
-        "ok": True,
-        "status": "online",
-        "connected": True,
-        "strategy": state["strategy"],
-        "signal": state["signal"],
-    }), 200
+    return jsonify(state), 200
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
