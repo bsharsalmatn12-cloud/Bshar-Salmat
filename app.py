@@ -1,44 +1,35 @@
-import os, time
+import os, json
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from flask_sock import Sock
 
 app = Flask(__name__)
 CORS(app, resources={r"/*": {"origins": "*"}})
-
-@app.before_request
-def log_app_request():
-    # طباعة الرابط والبيانات التي يرسلها تطبيق ASTRA MX في سجلات Render
-    print(f"[ASTRA REQUEST] {request.method} {request.path} | Args: {dict(request.args)} | Body: {request.get_data(as_text=True)}")
+sock = Sock(app)
 
 @app.after_request
-def add_cors(res):
-    res.headers["Access-Control-Allow-Origin"] = "*"
-    res.headers["Access-Control-Allow-Headers"] = "*"
-    res.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    return res
+def open_tunnel_headers(response):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    return response
 
-@app.route("/", defaults={"path": ""}, methods=["GET", "POST", "OPTIONS"])
-@app.route("/<path:path>", methods=["GET", "POST", "OPTIONS"])
-def universal_astra_endpoint(path):
+# 1. بوابة HTTP لأي تطبيق خارجي
+@app.route("/api/tunnel", methods=["GET", "POST", "OPTIONS"])
+def http_tunnel():
     if request.method == "OPTIONS":
         return jsonify({"ok": True}), 200
+    payload = request.get_json(silent=True) or {}
+    return jsonify({"status": "connected", "tunnel": "open", "echo": payload}), 200
 
-    return jsonify({
-        "ok": True,
-        "success": True,
-        "status": "online",
-        "state": "connected",
-        "connected": True,
-        "verified": True,
-        "valid": True,
-        "app": "ASTRA MX",
-        "version": "1.0",
-        "server": "Bshar-Salmat",
-        "strategy": "ASTRA_AI",
-        "active": True,
-        "signal": "WAIT",
-        "timestamp": int(time.time())
-    }), 200
+# 2. نفق WebSocket الحي (wss://https://your-domain.com)
+@sock.route("/ws")
+def ws_tunnel(ws):
+    while True:
+        data = ws.receive()
+        if data is None:
+            break
+        ws.send(json.dumps({"status": "connected", "received": data}))
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
