@@ -1,6 +1,7 @@
 """ASTRA MX 16 + Quotex 35-Candle History + Live OTC Feed + AI Analyzer."""
 from __future__ import annotations
 
+import encodings.idna
 import json
 import os
 import ssl
@@ -20,7 +21,7 @@ from control import initialize, panel, ROUTE
 import sessions
 from price_feed import feed
 
-VERSION = "MX16-OTC-AI-2.1"
+VERSION = "MX16-OTC-AI-2.2"
 STARTED = time.monotonic()
 
 app = Flask(__name__, static_folder=None)
@@ -283,7 +284,6 @@ def _call_experiential(prompt: str, model: str = "deepseek-flash-latest") -> str
         body = json.loads(resp.read().decode("utf-8"))
         return body["choices"][0]["message"]["content"]
 
-
 def _build_market_snapshot() -> dict:
     snapshot = {}
     with otc_lock:
@@ -294,7 +294,6 @@ def _build_market_snapshot() -> dict:
                     [c["o"], c["h"], c["l"], c["c"]] for c in candles_list
                 ]
     return snapshot
-
 
 def _run_ai_analysis_once():
     snapshot = _build_market_snapshot()
@@ -330,7 +329,6 @@ def _run_ai_analysis_once():
         }
     return otc_state["latest_ai_signals"]
 
-
 def _ai_background_worker():
     time.sleep(10)
     while True:
@@ -342,7 +340,6 @@ def _ai_background_worker():
                 otc_state["latest_ai_signals"]["updated_at"] = utc_now()
         time.sleep(60)
 
-
 @app.after_request
 def public_headers(response):
     response.headers["Access-Control-Allow-Origin"] = "*"
@@ -350,7 +347,6 @@ def public_headers(response):
     response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
     response.headers["Cache-Control"] = "no-store"
     return response
-
 
 @app.get("/")
 def home():
@@ -376,7 +372,6 @@ def home():
         },
     })
 
-
 @app.get("/health")
 def health():
     return jsonify({
@@ -386,7 +381,6 @@ def health():
         "uptimeSec": round(time.monotonic() - STARTED, 3),
         "serverTime": utc_now(),
     })
-
 
 @app.get("/api/otc-prices")
 def api_otc_prices():
@@ -400,12 +394,10 @@ def api_otc_prices():
             "prices": otc_state["prices"],
         })
 
-
 @app.get("/api/otc-signals")
 def api_otc_signals():
     with otc_lock:
         return jsonify({"ok": True, "data": otc_state["latest_ai_signals"]})
-
 
 @app.get("/api/analyze-now")
 def api_analyze_now():
@@ -414,7 +406,6 @@ def api_analyze_now():
         return jsonify({"ok": True, "data": res})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
-
 
 @app.get("/test-ai")
 def test_ai():
@@ -426,7 +417,6 @@ def test_ai():
         return jsonify({"ok": False, "version": VERSION, "status": e.code, "raw_response": err_body[:300]}), 500
     except Exception as e:
         return jsonify({"ok": False, "version": VERSION, "error": str(e)}), 500
-
 
 @app.route("/api/ai", methods=["POST", "OPTIONS"])
 def ask_ai():
@@ -442,16 +432,13 @@ def ask_ai():
     except Exception as e:
         return failure(str(e), 500)
 
-
 @app.get("/status")
 def status():
     return jsonify({"ok": True, "online": True, "status": "running", "serverTime": utc_now()})
 
-
 @app.get("/api/symbols")
 def symbols():
     return jsonify({"ok": True, "symbols": ASSET_SYMBOLS})
-
 
 @app.post("/api/session")
 def create_session():
@@ -462,23 +449,19 @@ def create_session():
     token = sessions.issue(device)
     return jsonify({"ok": True, "token": token, "ttlSec": sessions.TOKEN_TTL})
 
-
 @app.get("/api/signal")
 def signal():
     with otc_lock:
         return jsonify({"ok": True, "aiSignals": otc_state["latest_ai_signals"]})
 
-
 @app.errorhandler(404)
 def not_found(_error):
     return failure("Not found", 404)
-
 
 def startup():
     feed.start()
     collector.start()
     threading.Thread(target=_ai_background_worker, daemon=True).start()
-
 
 startup()
 
