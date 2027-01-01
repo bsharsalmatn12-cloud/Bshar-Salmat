@@ -1,4 +1,4 @@
-"""ASTRA MX 16 control plane + price hub. No broker session, no execution."""
+"""ASTRA MX 16 control plane + price hub + AI endpoint."""
 from __future__ import annotations
 
 import json
@@ -10,12 +10,13 @@ from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request
 from flask_sock import Sock
+from openai import OpenAI
 
 from control import initialize, panel, ROUTE
 import sessions
 from price_feed import feed
 
-VERSION = "MX16-price-hub-1.0"
+VERSION = "MX16-price-hub-1.1"
 STARTED = time.monotonic()
 
 app = Flask(__name__, static_folder=None)
@@ -36,12 +37,11 @@ def failure(message: str, code: int):
 @app.after_request
 def public_headers(response):
     if request.path in ("/", "/health", "/status", "/api/symbols",
-                        "/api/session", "/api/signal", "/sync-session") or (
+                        "/api/session", "/api/signal", "/sync-session",
+                        "/test-ai", "/api/ai") or (
             request.path == ROUTE and request.method in ("GET", "HEAD")):
         response.headers["Access-Control-Allow-Origin"] = "*"
-        if request.path == "/api/session":
-            response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
-        elif request.path == "/sync-session":
+        if request.path in ("/api/session", "/sync-session", "/api/ai"):
             response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
         else:
             response.headers["Access-Control-Allow-Methods"] = "GET, HEAD"
@@ -74,6 +74,8 @@ def home():
         "session": "/api/session",
         "symbols": "/api/symbols",
         "ws": "/ws/prices",
+        "testAi": "/test-ai",
+        "ai": "/api/ai",
     })
 
 
@@ -213,6 +215,61 @@ def signal():
         "reason": "الخادم يبث الأسعار فقط ولا ينفّذ صفقات",
         "cloudExecution": False,
     })
+
+
+# ============================================================
+#  AI INTEGRATION (Experiential Labs)
+# ============================================================
+def _get_ai_client():
+    key = os.environ.get("XPL_API_KEY", "").strip()
+    if not key:
+        return None
+    return OpenAI(
+        base_url="https://experientiallabs.ai",
+        api_key=key,
+    )
+
+
+@app.get("/test-ai")
+def test_ai():
+    client = _get_ai_client()
+    if not client:
+        return jsonify({"ok": False, "error": "XPL_API_KEY غير موجود في إعدادات السيرفر"}), 500
+    try:
+        res = client.chat.completions.create(
+            model="gpt-6-luna",
+            messages=[{"role": "user", "content": "قل: الاتصال ناجح!"}],
+        )
+        return jsonify({
+            "ok": True,
+            "reply": res.choices[0].message.content,
+        })
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/ai", methods=["POST", "OPTIONS"])
+def ask_ai():
+    if request.method == "OPTIONS":
+        return "", 204
+    client = _get_ai_client()
+    if not client:
+        return failure("XPL_API_KEY missing on server", 503)
+    data = request.get_json(silent=True) or {}
+    prompt = data.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        return failure("prompt required", 400)
+    try:
+        res = client.chat.completions.create(
+            model=data.get("model", "gpt-6-luna"),
+            messages=[{"role": "user", "content": prompt.strip()}],
+        )
+        return jsonify({
+            "ok": True,
+            "reply": res.choices[0].message.content,
+        })
+    except Exception as e:
+        return failure(str(e), 500)
 
 
 @app.errorhandler(413)
