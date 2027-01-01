@@ -21,7 +21,7 @@ from control import initialize, panel
 import sessions
 from price_feed import feed
 
-VERSION = "MX16-TITANIUM-VIP-3.0"
+VERSION = "MX16-TITANIUM-VIP-3.1"
 STARTED = time.monotonic()
 
 app = Flask(__name__, static_folder=None)
@@ -65,7 +65,7 @@ otc_state = {
     "latest_ai": {
         "updated_at": None,
         "pairs_analyzed": 0,
-        "signals": [],
+        "signals": list(),
         "raw_note": None,
         "error": None,
     },
@@ -91,7 +91,6 @@ class QuotexLiveEngine:
 
     def inject_ssid(self, new_ssid: str, is_demo: int = 1):
         clean_ssid = new_ssid.strip()
-        # استخراج قيمة الجلسة تلقائياً إذا لصق المستخدم الكوكي أو نص الـ authorization كاملاً
         if '"session"' in clean_ssid:
             try:
                 part = clean_ssid.split('"session"')[1].split(":")[1].strip()
@@ -129,11 +128,11 @@ class QuotexLiveEngine:
         asset = data.get("asset")
         if not asset or asset not in SYMBOL_TO_NAME:
             return
-        raw = data.get("candles") or data.get("history") or []
+        raw = data.get("candles") or data.get("history") or list()
         if not isinstance(raw, list) or not raw:
             return
 
-        parsed = []
+        parsed = list()
         if isinstance(raw[0], list) and len(raw[0]) >= 5:
             for c in raw[-35:]:
                 try:
@@ -147,7 +146,7 @@ class QuotexLiveEngine:
                 except (ValueError, TypeError):
                     continue
         elif isinstance(raw[0], list) and len(raw[0]) >= 2:
-            buckets = {}
+            buckets = dict()
             for entry in raw:
                 try:
                     ts, price = float(entry[0]), float(entry[1])
@@ -166,10 +165,11 @@ class QuotexLiveEngine:
             with otc_lock:
                 dq = otc_state["candles_1m"][asset]
                 dq.clear()
-       def _record_tick(self, symbol: str, ts: float, price: float):
+                dq.extend(parsed)
+    def _record_tick(self, symbol: str, ts: float, price: float):
         bucket = int(ts // 60) * 60
         with otc_lock:
-            prev = otc_state["prices"].get(symbol, {}).get("price", price)
+            prev = otc_state["prices"].get(symbol, dict()).get("price", price)
             direction = "up" if price > prev else ("down" if price < prev else "flat")
             otc_state["prices"][symbol] = {"price": price, "dir": direction, "t": time.time()}
             otc_state["ticks_count"] += 1
@@ -291,7 +291,7 @@ class QuotexLiveEngine:
                                 otc_state["balances"]["live"] = data["liveBalance"]
             except Exception:
                 pass
-      def start(self):
+    def start(self):
         if self.running:
             return
         self.running = True
@@ -350,7 +350,7 @@ def _call_ai(prompt: str) -> str:
         return body["choices"][0]["message"]["content"]
 
 def run_ai_scan():
-    snapshot = {}
+    snapshot = dict()
     with otc_lock:
         for sym, dq in otc_state["candles_1m"].items():
             if len(dq) >= 5:
@@ -371,11 +371,11 @@ def run_ai_scan():
     clean = raw.strip()
     if clean.startswith("```"):
         clean = clean.strip("`").replace("json", "", 1).strip()
-    signals_list = []
+    signals_list = list()
     raw_note = None
     try:
         parsed = json.loads(clean)
-        signals_list = parsed.get("signals", [])
+        signals_list = parsed.get("signals", list())
     except Exception:
         raw_note = raw
 
@@ -413,10 +413,10 @@ def health():
 @app.get("/api/vip-state")
 def api_vip_state():
     with otc_lock:
-        assets_data = []
+        assets_data = list()
         for a in OTC_ASSETS:
             sym = a["symbol"]
-            p_info = otc_state["prices"].get(sym, {})
+            p_info = otc_state["prices"].get(sym, dict())
             c_len = len(otc_state["candles_1m"][sym])
             assets_data.append({
                 "symbol": sym,
@@ -440,7 +440,7 @@ def api_vip_state():
 
 @app.post("/api/inject-ssid")
 def api_inject_ssid():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True) or dict()
     ssid = data.get("ssid", "")
     is_demo = int(data.get("is_demo", 1))
     if not isinstance(ssid, str) or len(ssid.strip()) < 10:
@@ -461,7 +461,7 @@ def api_analyze_now():
         with otc_lock:
             otc_state["latest_ai"]["error"] = str(e)
         return jsonify({"ok": False, "error": str(e)}), 500
- VIP_HTML = r"""<!DOCTYPE html>
+VIP_HTML = r"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
@@ -638,4 +638,3 @@ if __name__ == "__main__":
         "--timeout", "120",
         "app:app",
     ])
-          dq.extend(parsed)
