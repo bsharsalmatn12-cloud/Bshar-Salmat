@@ -157,3 +157,39 @@ async function manageAI(action){
 for(const op of ['issue','revoke','test'])el(op).onclick=()=>manageAI(op);
 el('sync').addEventListener('click',modelInfo);
 modelInfo();
+
+let labTimer;
+function eraseLabCode(){
+ clearTimeout(labTimer);
+ el("paper-code").textContent="";
+ el("paper-code").hidden=true;
+ el("paper-status").textContent="";
+}
+async function paperControl(action){
+ if(busy)return;
+ const key=el("key").value.trim();
+ if(!key){el("key").focus();report("أدخل مفتاح الإدارة لإدارة المحاكاة",true);return}
+ eraseLabCode();
+ busy=true;
+ el("key").value="";
+ el("fields").disabled=el("sync").disabled=true;
+ const cancel=new AbortController();
+ const timer=setTimeout(()=>cancel.abort(),12000);
+ try{
+   const r=await fetch("/api/v1/paper/admin",{method:"POST",body:JSON.stringify({action}),
+     headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},
+     signal:cancel.signal,credentials:"omit",redirect:"error",cache:"no-store"});
+   if(!r.ok)throw Error(r.status===401?"تحقّق من مفتاح الإدارة":"لم يؤكّد الخادم الطلب");
+   const data=await r.json();
+   if(action==="issue"&&data.code){
+     el("paper-code").textContent=data.code;
+     el("paper-code").hidden=false;
+     el("paper-status").textContent="أدخل الرمز في DO701 خلال ثلاث دقائق. لا تشاركه مع أحد.";
+     labTimer=setTimeout(eraseLabCode,180000);
+   }else el("paper-status").textContent="توقفت المحاكاة وأُلغي ربط الهاتف.";
+ }catch(e){el("paper-status").textContent=e.message||"تعذّر الاتصال بالخادم"}
+ finally{clearTimeout(timer);busy=false;el("sync").disabled=false;el("fields").disabled=!state?.configured}
+}
+el("paper-issue").onclick=()=>paperControl("issue");
+el("paper-revoke").onclick=()=>paperControl("revoke");
+window.addEventListener("pagehide",eraseLabCode);

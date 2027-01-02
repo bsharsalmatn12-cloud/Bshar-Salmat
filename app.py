@@ -23,8 +23,12 @@ import live_control
 VERSION = "DO701-hub-1.7"
 STARTED = time.monotonic()
 
+import paper
+
 app = Flask(__name__, static_folder=None)
 initialize()
+paper.init()
+app.register_blueprint(paper.api)
 app.register_blueprint(panel)
 app.register_blueprint(advisor.ai)
 app.config["MAX_CONTENT_LENGTH"] = 8192
@@ -109,6 +113,7 @@ def health():
         ok=True, online=True, pushControl=1, ai=advisor.info(), feedIntervalSec=300, referenceEnabled=len(os.getenv("MX16_SESSION_SECRET", "")) >= 32
         and os.getenv("DO701_FEED_DISABLED") != "1", otcFeed=False, **extra,
         status="ok" if request.path == "/health" else "running",
+        paperVersion=1, paperEngine=bool(paper.NODE and paper.ENGINE.is_file()),
         version=VERSION, controlReady=state["configured"], controlPaused=state["paused"],
         priceFeed="yahoo", sessionConnected=False, cloudExecution=False,
         uptimeSec=round(time.monotonic()-STARTED, 3), serverTime=utc_now(),
@@ -289,6 +294,8 @@ def start_worker_services():
         if _worker_pid == pid:
             return
         _worker_pid = pid
+        if not app.testing and os.getenv("DO701_NO_PAPER_CLOCK") != "1":
+            paper.start()
         advisor.check_on_boot()
         if len(os.getenv("MX16_SESSION_SECRET", "")) >= 32 and os.getenv("DO701_FEED_DISABLED") != "1":
             feed.start()

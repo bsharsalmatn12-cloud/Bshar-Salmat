@@ -35,6 +35,13 @@
 <label for="key">مفتاح الإدارة <bdi>MX16_ADMIN_KEY</bdi></label>
 <input dir="ltr" autocomplete="off" type="password" id="key" required maxlength="512" placeholder="••••••••••••••••">
 <div class="actions"><button type="submit" id="start">تفعيل الاختيار</button><button type="submit" id="stop">إيقاف الإشارات</button></div>
+<section id="paper">
+<h2>DO701 19 · المحاكاة السحابية</h2>
+<p>استخدم مفتاح الإدارة أعلاه لإصدار رمز صالح لثلاث دقائق. استخدمه في نسخة المحاكاة فقط. ربط هاتف جديد يوقف التشغيل ويلغي صلاحية الهاتف السابق. تظل نتائج المحاكاة على هذا الخادم.</p>
+<div class="actions"><button type="button" id="paper-issue">رمز ربط المحاكاة</button><button type="button" id="paper-revoke">إيقاف المحاكاة وفصل الهاتف</button></div>
+<output dir="ltr" hidden id="paper-code"></output>
+<p id="paper-status" role="status"></p>
+</section>
 <div id="ai-card">
 <h2>ربط التحليل الذكي</h2>
 <p role="status" id="model">جارٍ التحقّق من إعداد الذكاء</p>
